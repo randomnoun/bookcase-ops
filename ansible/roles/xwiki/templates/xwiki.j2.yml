@@ -32,13 +32,10 @@ spec:
         - name: xwiki
           image: xwiki:17.10.11-mysql-tomcat
           resources:
-            # memory minimum and maximum. they couldn't call it that though. oh no. requests and limits it is.
-            # in k8s, G = power of 10, Gi = power of 2. rather than using 'GB' like everyone else.
-            # incidentally, the reason the 80386 added support for virtual memory in 1985 was so that we didn't have to do this sort of thing 
             requests:
-              memory: "2Gi"          
+              memory: "4Gi"          
             limits:
-              memory: "2Gi"
+              memory: "4Gi"
             # this now seems necessary as well
             # 'The node was low on resource: ephemeral-storage. Container xwiki was using 1784Ki, which exceeds its request of 0.'
               ephemeral-storage: "4Gi"
