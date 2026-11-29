@@ -1,6 +1,8 @@
 # bookcase-ops hardware
 
-So these are the bits of kit I'm configuring with this project:
+So these are the bits of kit I'm configuring with this project. 
+
+All prices are in AUD, and are from different years so may not be directly comparable.
 
 Edit 2026-10-06: I've added an outrageously expensive server I've going to use for LLMs ( bnellm01 ) 
 
@@ -69,6 +71,8 @@ An older hypervisor that is also running bind9 and isc-dhcp-server
    * Got this back in 2017 and it's mostly retired from active duty   
 
 Total: 420.00
+
+<br clear="both"/>
 
 # That's it ?
 
