@@ -105,12 +105,7 @@ Due to the kind of inverse Moore's Law that we're living in in 2026, this would 
 
 Also, due to the fact that this thing is enormous, it doesn't live in the bookcase, it sits over there in the opposite corner.
 
-Somewhat alarmingly, every third time I turn it on I get an amber light on the mobo and it doesn't boot up. Seems ok after I powercycle though. 
-The Asus website tells me that's possibly due to incorrectly seated RAM, but I've checked those and run some memtest86 tests and apparently it's fine.
-
 So let's see how that all pans out.
-
-OK, Gemini has given me some BIOS settings to try; have updated [SETUP-PROXMOX.md](SETUP-PROXMOX.md) with the details. Seems OK so far ...  
 
 
 # That's it ?
