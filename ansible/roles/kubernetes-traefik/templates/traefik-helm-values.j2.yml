@@ -1,0 +1,64 @@
+# Traefik, as a replacement for the nginx-ingress role ( F5's nginx/kubernetes-ingress ).
+# Same shape as nginx-ingress: one pod per node ( DaemonSet ) listening on host ports, with no LoadBalancer Service in front of it.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+deployment:
+  kind: DaemonSet
+
+# a host port can only be bound by one pod at a time, so a rolling update can't start the new pod ( surge ) before stopping the old one.
+# The chart's default is maxUnavailable 0 / maxSurge 1, which would leave the new pod Pending forever.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
+    maxSurge: 0
+
+nodeSelector:
+  kubernetes.io/hostname: "{{ traefik_node_name }}"
+
+# nginx's IngressClass is the cluster default ( see kubernetes-nginx-ingress/templates/05-ingress-class.yaml ),
+# so traefik must not claim to be the default as well
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik
+
+providers:
+  kubernetesIngress:
+    ingressClass: "{{ traefik_watch_ingress_class }}"
+    # there's no Service to copy a status address from
+    publishedService:
+      enabled: false
+
+service:
+  enabled: false
+
+ports:
+  web:
+    # container port stays at the chart's 8000, so it doesn't need to run as root or have NET_BIND_SERVICE for host port 80
+    hostPort: {{ traefik_http_host_port }}
+    transport:
+      respondingTimeouts:
+        # nginx's proxy-read-timeout / proxy-send-timeout are 600s - 3600s, and body size is unlimited, on most of the ingresses.
+        # traefik's entrypoint defaults ( readTimeout 60s ) would cut off large nexus / gitlab uploads. 0 = no timeout.
+        readTimeout: 0
+        writeTimeout: 0
+  websecure:
+    hostPort: {{ traefik_https_host_port }}
+    transport:
+      respondingTimeouts:
+        readTimeout: 0
+        writeTimeout: 0
+
+accessLog:
+  enabled: true
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    memory: "512Mi"

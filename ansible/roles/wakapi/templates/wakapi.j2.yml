@@ -132,5 +132,6 @@ spec:
           service:
             name: "web"
             port:
-              number: 8888    
+              # the Service's port ( 3000 ), not a leftover 8888. nginx-ingress tolerated the mismatch; traefik doesn't create a route for it.
+              number: 3000
 

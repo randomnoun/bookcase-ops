@@ -1,0 +1,20 @@
+kube_context_traefik: ""
+kube_namespace_traefik: "traefik"
+
+# pinned: unpinned, an apply upgrades to whatever the local helm repo has.
+# Raise it deliberately, after reading the chart's upgrade notes.
+traefik_chart_version: "43.3.1"
+
+# the node traefik runs on ( it's a DaemonSet, restricted to this one node by hostname ).
+# DNS for the apps points at a single node, so only that node needs to be running an ingress controller.
+traefik_node_name: ""
+
+# host ports traefik listens on, on that node.
+# 8080 / 8443 while it runs alongside nginx-ingress ( which holds 80 / 443 on every node ), 80 / 443 once it replaces it.
+traefik_http_host_port: 8080
+traefik_https_host_port: 8443
+
+# which Ingresses traefik picks up: those with this kubernetes.io/ingress.class annotation, or this IngressClass name.
+# "nginx" means traefik adopts the existing Ingresses unchanged ( the apps still say 'nginx' ), so nothing in the app roles
+# has to change until the cutover is done. Change this to "traefik" ( and the apps' classes with it ) afterwards.
+traefik_watch_ingress_class: "nginx"

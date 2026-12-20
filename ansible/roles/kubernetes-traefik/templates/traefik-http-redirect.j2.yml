@@ -1,0 +1,35 @@
+# nginx-ingress redirects http -> https for every ingress that has a tls section, unless it carries
+# ingress.kubernetes.io/ssl-redirect: "false" ( gitlab, nexus2, nexus3 + its docker registries ).
+# Traefik doesn't read that annotation, so the same rule is built from two parts:
+#   * this catch-all router on the plain-http entrypoint, at priority 1000, redirecting everything to https
+#   * traefik.ingress.kubernetes.io/router.priority: "2000" on those opt-out ingresses, which makes their own http router win over it
+# ( an ingress router's default priority is the length of its rule, i.e. well under 1000 )
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: "{{ kube_namespace_traefik }}"
+spec:
+  redirectScheme:
+    scheme: https
+    port: "{{ traefik_https_host_port }}"
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: http-to-https
+  namespace: "{{ kube_namespace_traefik }}"
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: HostRegexp(`.+`)
+      priority: 1000
+      middlewares:
+        - name: redirect-https
+      services:
+        - name: noop@internal
+          kind: TraefikService

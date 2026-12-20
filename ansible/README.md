@@ -24,6 +24,7 @@ helm repo add prometheus-community https://prometheus-community.github.io/helm-c
 helm repo add grafana https://grafana.github.io/helm-charts
 helm repo add nvdp https://nvidia.github.io/k8s-device-plugin
 helm repo add gpu-helm-charts https://nvidia.github.io/dcgm-exporter/helm-charts
+helm repo add traefik https://traefik.github.io/charts
 helm repo update
 
 helm plugin install https://github.com/databus23/helm-diff
@@ -50,6 +51,12 @@ The system components installed are:
    * There appears to be two flavours of nginx ingresses: one that uses [`nginx.ingress.*` annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/), and one that uses [`org.nginx.*` annotations](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/).  
      Our ingresses use `org.nginx.*` annotations.
    * It doesn't use the helm-installed nginx ingress either, because that won't work unless you have a real loadbalancer, unless you install something called [MetalLB](https://metallb.universe.tf/) which [doesn't work either](https://metallb.universe.tf/configuration/calico/).
+* **kubernetes-traefik**
+   * [Traefik](https://traefik.io/traefik/), which is replacing `kubernetes-nginx-ingress`. Installed from the `traefik/traefik` helm chart ( pinned in the role's defaults ), as a DaemonSet on host ports with no LoadBalancer Service, the same shape as the nginx one.
+   * It's set to pick up Ingresses whose class is `nginx` ( `traefik_watch_ingress_class` ), so it serves the existing ingresses unchanged, and it ignores their `nginx.org/*` annotations. The ones that matter ( body size limits, timeouts ) are set on Traefik's entrypoints instead.
+   * While both are installed, Traefik runs on `bnenod05` on host ports 8080 / 8443, because nginx holds 80 / 443 on every node. Test an app against it with
+     `curl -k --resolve wiki.dev.randomnoun:8443:192.168.0.145 https://wiki.dev.randomnoun:8443/`
+   * The cutover is moving it to `bnenod04` on 80 / 443, which is where the app DNS names point; see `vars/kubernetes-traefik/bnekub03.vars.yml`.
 * **prometheus**
    * prometheus is used for event monitoring and alerting. It's a time series database containing metrics scraped from the other containers in the cluster.
    * there's also an 'alertmanager' component which presumably manages alerts.

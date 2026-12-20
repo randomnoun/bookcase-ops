@@ -1,0 +1,26 @@
+- name: "kubernetes namespace traefik"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_traefik }}"
+    wait: true
+    definition: "{{ lookup('template', 'traefik-namespace.j2.yml')  }}"
+
+# needs the traefik helm repo:  helm repo add traefik https://traefik.github.io/charts
+- name: "kubernetes traefik"
+  kubernetes.core.helm:
+    context: "{{ kube_context_traefik }}"
+    release_namespace: "{{ kube_namespace_traefik }}"
+    release_name: "traefik"
+# to uninstall, uncomment this
+#    release_state: "absent"
+    wait: true
+    chart_ref: "traefik/traefik"
+    chart_version: "{{ traefik_chart_version }}"
+    values: "{{ lookup('template', 'traefik-helm-values.j2.yml') | from_yaml }}"
+
+# needs the CRDs that the chart installs, so after the helm task
+- name: "kubernetes traefik http -> https redirect"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_traefik }}"
+    definition: "{{ lookup('template', 'traefik-http-redirect.j2.yml') }}"
