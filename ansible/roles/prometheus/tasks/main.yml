@@ -26,11 +26,3 @@
     # Raise it deliberately, after reading the chart's upgrade notes.
     chart_version: "91.9.0"
     values: "{{ lookup('template', '03-prometheus-values.j2.yml') | from_yaml }}"
-
-- name: "kubernetes prometheus nginx podmonitor"
-  k8s:
-    state: "present"
-    context: "{{ kube_context_prometheus }}"
-    namespace: "nginx-ingress"
-    wait: true
-    definition: "{{ lookup('template', '04-prometheus-nginx-podmonitor.j2.yml')  }}"
