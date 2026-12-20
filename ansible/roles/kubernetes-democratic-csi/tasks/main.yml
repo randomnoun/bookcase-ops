@@ -12,5 +12,6 @@
     release_namespace: "{{ kube_namespace_democratic_csi }}"
     release_name: "democratic-csi"
     wait: true
-    chart_ref: "democratic-csi/democratic-csi" 
+    chart_ref: "democratic-csi/democratic-csi"
+    chart_version: "0.15.1"
     values: "{{ lookup('template', 'democratic-csi-helm-values.j2.yml') | from_yaml }}"

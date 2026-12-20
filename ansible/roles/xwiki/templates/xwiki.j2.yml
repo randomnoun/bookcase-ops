@@ -30,7 +30,7 @@ spec:
       dnsPolicy: Default
       containers:
         - name: xwiki
-          image: xwiki:17.10.11-mysql-tomcat
+          image: xwiki:18.10.1-mysql-tomcat
           resources:
             requests:
               memory: "4Gi"          
@@ -41,7 +41,7 @@ spec:
               ephemeral-storage: "4Gi"
           env:
             - name: XWIKI_VERSION
-              value: "17.10.11"
+              value: "18.10.1"
             - name: DB_HOST
               value: "{{ xwiki_db_host }}"
             - name: DB_DATABASE

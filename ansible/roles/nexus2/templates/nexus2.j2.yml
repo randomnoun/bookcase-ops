@@ -27,7 +27,7 @@ spec:
     spec:
       containers:
         - name: nexus2
-          image: sonatype/nexus
+          image: sonatype/nexus:2.15.2-03
           resources:
             # memory minimum and maximum. they couldn't call it that though. oh no. requests and limits it is.
             # in k8s, G = power of 10, Gi = power of 2. rather than using 'GB' like everyone else.
