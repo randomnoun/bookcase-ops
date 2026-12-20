@@ -162,6 +162,8 @@ metadata:
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
+    # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
+    traefik.ingress.kubernetes.io/router.priority: "2000"
 
 spec:
 # static config as per
@@ -192,6 +194,8 @@ metadata:
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
+    # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
+    traefik.ingress.kubernetes.io/router.priority: "2000"
 spec:
   tls:
     - hosts:
@@ -221,6 +225,8 @@ metadata:
     nginx.org/proxy-send-timeout: "900s"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
+    # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
+    traefik.ingress.kubernetes.io/router.priority: "2000"
 spec:
   tls:
     - hosts:
@@ -248,6 +254,8 @@ metadata:
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
+    # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
+    traefik.ingress.kubernetes.io/router.priority: "2000"
 spec:
   tls:
     - hosts:

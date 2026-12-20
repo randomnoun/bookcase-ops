@@ -194,6 +194,8 @@ metadata:
     # both of these are required to disable the http->https redirect
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
+    # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
+    traefik.ingress.kubernetes.io/router.priority: "2000"
 
 spec:
   tls:

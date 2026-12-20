@@ -19,6 +19,17 @@ spec:
     spec:
       serviceAccountName: nginx-ingress
       automountServiceAccountToken: true
+{% if nginx_excluded_nodes | length > 0 %}
+      # keep nginx-ingress off these nodes ( e.g. once traefik holds host ports 80 / 443 there )
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values: {{ nginx_excluded_nodes | to_json }}
+{% endif %}
       containers:
       - image: nginx/nginx-ingress:2.4.1
         imagePullPolicy: IfNotPresent
