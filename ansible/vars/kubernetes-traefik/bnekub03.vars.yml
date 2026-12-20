@@ -2,13 +2,13 @@ kube_context_traefik: "bnekub03"
 
 # stage 1: side by side with nginx-ingress, on a node the DNS doesn't point at, on alternate ports.
 # test with e.g.  curl --resolve gitlab.dev.randomnoun:8443:192.168.0.145 https://gitlab.dev.randomnoun:8443/
-traefik_node_name: "bnenod05"
-traefik_http_host_port: 8080
-traefik_https_host_port: 8443
+#traefik_node_name: "bnenod05"
+#traefik_http_host_port: 8080
+#traefik_https_host_port: 8443
 
 # stage 2 ( cutover ): the apps' CNAMEs point at bnenod04, so traefik takes over 80 / 443 there.
 # nginx-ingress has to be stopped on that node first or the host ports clash. NB the nginx-ingress DaemonSet has no
 # node exclusion yet; that needs adding to roles/kubernetes-nginx-ingress/templates/11-nginx-ingress.yaml before this stage.
-#traefik_node_name: "bnenod04"
-#traefik_http_host_port: 80
-#traefik_https_host_port: 443
+traefik_node_name: "bnenod04"
+traefik_http_host_port: 80
+traefik_https_host_port: 443

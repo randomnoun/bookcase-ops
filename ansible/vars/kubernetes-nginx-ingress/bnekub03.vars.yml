@@ -1,6 +1,6 @@
 kube_context_nginx: "bnekub03"
 
-# cutover to traefik: uncomment, so that nginx-ingress leaves bnenod04 and traefik can take host ports 80 / 443 there
+# cutover to traefik: nginx-ingress leaves bnenod04 so traefik can take host ports 80 / 443 there
 # ( with the matching traefik_node_name / host ports in vars/kubernetes-traefik/bnekub03.vars.yml )
-#nginx_excluded_nodes: ["bnenod04"]
+nginx_excluded_nodes: ["bnenod04"]
 
