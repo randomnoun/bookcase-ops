@@ -28,6 +28,11 @@
           role: wakapi
           var_files: [bnekub03]
 
+        # last, because it stops the run until gitlab_runner_token is filled in (vars/gitlab-runner/bnekub03.vars.yml)
+        - name: gitlab-runner-bnekub03
+          role: gitlab-runner
+          var_files: [bnekub03]
+
   tasks:
     - name: deploy apps
       include_tasks: apply_role.yml

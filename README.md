@@ -40,6 +40,7 @@ Okay so what you've got is:
    * prometheus - monitoring
    * grafana - a dashboard for the statistics captured in prometheus ( once it's running, see [SETUP-GRAFANA.md](setup/SETUP-GRAFANA.md) )
    * gitlab - a gitlab server
+   * gitlab-runner - gitlab continuous integration (CI) runner. Needs a token to authenticate, see `ansible/roles/gitlab-runner/defaults/main.yml`.
    * nexus2 - a nexus2 repository ( to hold java artifacts )
    * nexus3 - a nexus3 repository ( to hold docker artifacts )
    * xwiki - a wiki
@@ -111,6 +112,7 @@ Anyway once everything's running, you should be able to connect to the following
 * 2026-10: added bnellm01, proxmox, bnenod05, ollama, open-webui, pi, opencode, openhands, sonar, tabbyapi, langfuse
    * Have gone a bit LLM-mad, will probably remove some of those as I find out what works and what doesn't
 * 2026-11: added ninfer, llm.py, mistralrs, sglang, strata; moved ninfer from ninfer-3090 to ninfer-all
+* 2026-12: gitlab-runner + cache
 
 ## License
 

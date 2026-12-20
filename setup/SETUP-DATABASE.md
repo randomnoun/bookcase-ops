@@ -113,6 +113,7 @@ You can do this in the rustfs web UI ( create a bucket called `langfuse`, a user
 or with the [`rc`](https://github.com/rustfs/cli) command line client, with an alias set up using the admin credentials:
 
 ```
+# use your admin username / password here for the access key and secret key 
 rc alias set bnenas05 http://bnenas05.dev.randomnoun:30292 rustfs-admin-access-key rustfs-admin-secret-key
 
 rc mb bnenas05/langfuse
@@ -141,6 +142,47 @@ echo hello | rc pipe langfuse-test/langfuse/test.txt
 rc ls langfuse-test/langfuse/
 rc rm langfuse-test/langfuse/test.txt
 ```
+
+## Creating the `gitlab-runner-cache` rustfs bucket and access key
+
+The gitlab runner ( see [`ansible/roles/gitlab-runner`](../ansible/roles/gitlab-runner) ) keeps its shared job cache ( `node_modules` and the like ) in the same rustfs server.
+The runner doesn't create the bucket for you.
+
+As with langfuse, the runner gets its own user, restricted to its own bucket, rather than the rustfs admin credentials ( which can't be changed in the rustfs web UI anyway,
+as they come from the app's configuration in TrueNAS ). 
+You can do this in the rustfs web UI ( create a bucket called `gitlab-runner-cache`, a user called `gitlab-runner`, and a policy allowing `s3:*` on that bucket, attached to that user ), 
+or with the [`rc`](https://github.com/rustfs/cli) command line client, with an alias set up using the admin credentials ( the `bnenas05` alias from the langfuse section above will do ):
+
+```
+rc mb bnenas05/gitlab-runner-cache
+
+cat > gitlab-runner-policy.json <<'EOF'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:*"], "Resource": ["arn:aws:s3:::gitlab-runner-cache", "arn:aws:s3:::gitlab-runner-cache/*"] }
+  ]
+}
+EOF
+
+rc admin user add bnenas05/ gitlab-runner super-secret-secret-key
+rc admin policy create bnenas05/ gitlab-runner-readwrite gitlab-runner-policy.json
+rc admin policy attach bnenas05/ gitlab-runner-readwrite --user gitlab-runner
+```
+
+The access key id is `gitlab-runner` and the secret access key is whatever you used above ( it must be at least 8 characters ). 
+
+To check the new user can write to the bucket, before involving the runner:
+
+```
+rc alias set gitlab-runner-test http://bnenas05.dev.randomnoun:30292 gitlab-runner super-secret-secret-key
+echo hello | rc pipe gitlab-runner-test/gitlab-runner-cache/test.txt
+rc ls gitlab-runner-test/gitlab-runner-cache/
+rc rm gitlab-runner-test/gitlab-runner-cache/test.txt
+```
+
+The cache grows with every distinct `package-lock.json` ( or whatever the pipeline keys on ), and the runner never cleans it up, 
+so it's worth adding a lifecycle rule to the bucket in the rustfs web UI that expires objects after a couple of weeks. 
 
 ## Creating the `openwebui` database and `openwebui` user
 
@@ -224,7 +266,9 @@ vault kv get -mount=secret -field=master_key "db/bnesql02/litellm"
 * The `init_user_password` is what you log in to the UI with, as the `langfuse_init_user_email` in the vars file.
 
 ```
+# replace super-secret-password with the password you used when creating the langfuse clickhouse user above
 echo -n "super-secret-password"        | vault kv put -mount=secret "k8s/bnekub03/secret/dev-langfuse/langfuse" clickhouse_password=-
+# replace super-secret-password with the password you used when creating the langfuse rustfs user above
 echo -n "super-secret-secret-key"      | vault kv patch -mount=secret "k8s/bnekub03/secret/dev-langfuse/langfuse" s3_secret_access_key=-
 echo -n "$(openssl rand -hex 16)"      | vault kv patch -mount=secret "k8s/bnekub03/secret/dev-langfuse/langfuse" init_user_password=-
 
@@ -237,6 +281,13 @@ echo -n "sk-lf-$(openssl rand -hex 16)" | vault kv patch -mount=secret "k8s/bnek
 
 # for first login
 vault kv get -mount=secret -field=init_user_password "k8s/bnekub03/secret/dev-langfuse/langfuse"
+```
+
+**gitlab-runner** needs the secret access key you used when creating the `gitlab-runner` user in rustfs above ( for its job cache ).
+
+```
+# replace super-secret-password with the password you used when creating the gitlab-runner rustfs user above
+echo -n "super-secret-secret-key" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-gitlab-runner/gitlab-runner" s3_secret_key=-
 ```
 
 **sonar** can use a HuggingFace access token ( a read-only one is enough ) for faster, rate-limit-free model downloads. Create one at huggingface.co/settings/tokens:

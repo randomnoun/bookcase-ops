@@ -1,0 +1,40 @@
+kube_context_gitlab_runner: ""
+kube_namespace_gitlab_runner: "dev-gitlab-runner"
+
+# the runner talks to gitlab over the cluster network rather than via the ingress, which avoids the TLS and
+# (flaky, see setup/SETUP-DNS.md) DNS lookups of gitlab.dev.randomnoun. The service is created by the gitlab role.
+gitlab_runner_gitlab_url: "http://gitlab-service.dev-gitlab.svc.cluster.local"
+
+# the runner *authentication* token ( starts with glrt- ), not the old registration token. Create it in gitlab:
+#   Admin > CI/CD > Runners > New instance runner   ( or Settings > CI/CD > Runners > New project runner )
+# the tags, run-untagged and locked settings are chosen there too, not here.
+gitlab_runner_token: ""
+
+# how many jobs can run at once. Each job is a pod in kube_namespace_gitlab_runner
+# keep this low while bnenod04 ( 4 vCPU ) is the only schedulable worker: a job pod that can't be scheduled within the
+# runner's poll_timeout ( 180s ) fails the job, so more slots than the node has cpu for just produces failures
+gitlab_runner_concurrent: 3
+
+# image used by jobs that don't specify one in .gitlab-ci.yml
+gitlab_runner_default_image: "ubuntu:24.04"
+
+# per-job-pod resources ( the build container; helper and service containers are left at their defaults ). These are what the
+# scheduler reserves, not a cap on cpu use, so they are kept small; jobs can burst above the cpu request.
+gitlab_runner_job_cpu_request: "250m"
+gitlab_runner_job_memory_request: "256Mi"
+gitlab_runner_job_memory_limit: "4Gi"
+
+# shared job cache in an S3-compatible bucket ( rustfs on the NAS ). Leave the bucket empty to run without one.
+# The endpoint is host:port with no scheme. Use a key made for this bucket in the rustfs console, not the root user.
+# Create the bucket first; the runner doesn't.
+gitlab_runner_cache_s3_endpoint: ""
+gitlab_runner_cache_s3_bucket: ""
+gitlab_runner_cache_s3_access_key: ""
+gitlab_runner_cache_s3_secret_key: ""
+# rustfs is plain http for now
+gitlab_runner_cache_s3_insecure: true
+
+# pinned chart version, see `helm search repo gitlab/gitlab-runner --versions`
+# chart 0.95.x is runner 19.6.x ( chart 0.N.x = runner 19.(N-89) ), which matches the gitlab-ce image in the gitlab role. Keep the
+# runner at or below the gitlab version, and bump them together. See https://charts.gitlab.io/index.yaml for the mapping.
+gitlab_runner_chart_version: "0.95.3"

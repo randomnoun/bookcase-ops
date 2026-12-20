@@ -1,0 +1,10 @@
+kube_context_gitlab_runner: "bnekub03"
+
+# glrt- token from Admin > CI/CD > Runners > New instance runner in gitlab
+gitlab_runner_token: "glrt-t1_Q8DV9XpqT5bsvPkc72xS"
+
+# shared job cache in rustfs; see "Creating the gitlab-runner-cache rustfs bucket and access key" in setup/SETUP-DATABASE.md
+gitlab_runner_cache_s3_endpoint: "bnenas05.dev.randomnoun:30292"
+gitlab_runner_cache_s3_bucket: "gitlab-runner-cache"
+gitlab_runner_cache_s3_access_key: "gitlab-runner"
+gitlab_runner_cache_s3_secret_key: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/k8s/bnekub03/secret/dev-gitlab-runner/gitlab-runner:s3_secret_key')}}"

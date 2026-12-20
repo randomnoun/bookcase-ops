@@ -1,0 +1,46 @@
+# requires the helm repo to already be added locally:
+#   helm repo add gitlab https://charts.gitlab.io
+#   helm repo update
+#
+# the runner token has to be created in the gitlab UI first, see defaults/main.yml.
+# the chart creates its own ServiceAccount and namespaced RBAC; it doesn't use the k8s-gitlab-user from the gitlab role.
+
+- name: "check gitlab runner token is set"
+  assert:
+    that:
+      - gitlab_runner_token | length > 0
+    fail_msg: "gitlab_runner_token is empty: create a runner in the gitlab UI and put its glrt- token in vars/gitlab-runner/<cluster>.vars.yml"
+
+- name: "kubernetes namespace gitlab-runner"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_gitlab_runner }}"
+    wait: true
+    definition: "{{ lookup('template', 'gitlab-runner-namespace.j2.yml')  }}"
+
+- name: "check gitlab runner cache settings are complete"
+  assert:
+    that:
+      - gitlab_runner_cache_s3_endpoint | length > 0
+      - gitlab_runner_cache_s3_access_key | length > 0
+      - gitlab_runner_cache_s3_secret_key | length > 0
+    fail_msg: "gitlab_runner_cache_s3_bucket is set, so gitlab_runner_cache_s3_endpoint and the access / secret key must be too"
+  when: gitlab_runner_cache_s3_bucket | length > 0
+
+- name: "kubernetes gitlab-runner cache secret"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_gitlab_runner }}"
+    namespace: "{{ kube_namespace_gitlab_runner }}"
+    definition: "{{ lookup('template', 'gitlab-runner-cache-secret.j2.yml')  }}"
+  when: gitlab_runner_cache_s3_bucket | length > 0
+
+- name: "kubernetes gitlab-runner"
+  kubernetes.core.helm:
+    context: "{{ kube_context_gitlab_runner }}"
+    release_namespace: "{{ kube_namespace_gitlab_runner }}"
+    release_name: "gitlab-runner"
+    wait: true
+    chart_ref: "gitlab/gitlab-runner"
+    chart_version: "{{ gitlab_runner_chart_version }}"
+    values: "{{ lookup('template', 'gitlab-runner-helm-values.j2.yml') | from_yaml }}"

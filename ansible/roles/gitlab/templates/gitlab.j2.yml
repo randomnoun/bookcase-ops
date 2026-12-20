@@ -17,6 +17,13 @@ metadata:
   name: gitlab
 spec:
   replicas: 1
+  # stop the old pod before starting the new one. The default ( RollingUpdate ) starts the new pod first, and as the volume is NFS
+  # ( ReadWriteOnce isn't enforced ) two gitlabs would be running against the same data directory while an upgrade migrates it
+  # the rollingUpdate: null is needed to clear the maxSurge / maxUnavailable that the existing Deployment already has, as
+  # k8s rejects those alongside type: Recreate ( the patch merges into the live object, it doesn't replace it )
+  strategy:
+    type: Recreate
+    rollingUpdate: null
   selector:
     matchLabels:
       app: gitlab
@@ -52,7 +59,17 @@ spec:
           # image: gitlab/gitlab-ce:16.11.10-ce.0
           # image: gitlab/gitlab-ce:17.1.8-ce.0
           # image: gitlab/gitlab-ce:17.3.7-ce.0
-          image: gitlab/gitlab-ce:17.5.4-ce.0
+          # image: gitlab/gitlab-ce:17.5.4-ce.0
+          # image: gitlab/gitlab-ce:17.5.5-ce.0
+          # image: gitlab/gitlab-ce:17.8.7-ce.0
+          # image: gitlab/gitlab-ce:17.11.7-ce.0
+          # image: gitlab/gitlab-ce:18.2.8-ce.0
+          # image: gitlab/gitlab-ce:18.5.7-ce.0
+          # image: gitlab/gitlab-ce:18.8.11-ce.0
+          # image: gitlab/gitlab-ce:18.11.15-ce.0
+          # image: gitlab/gitlab-ce:19.2.11-ce.0
+          # image: gitlab/gitlab-ce:19.5.11-ce.0
+          image: gitlab/gitlab-ce:19.6.4-ce.0
           
           
           # if it breaks, uncomment to manually run commands in container
@@ -71,10 +88,11 @@ spec:
             # in k8s, G = power of 10, Gi = power of 2. rather than using 'GB' like everyone else.
             # incidentally, the reason the 80386 added support for virtual memory in 1985 was so that we didn't have to do this sort of thing
             # still, great to see windows 1.0 era .PIF files have a revival 
+            # raised from 2Gi / 5Gi on 2026-12-20 after the container was OOMKilled at 5Gi on gitlab 19.6.4 ( 4 vCPU node )
             requests:
-              memory: "2Gi"          
+              memory: "4Gi"
             limits:
-              memory: "5Gi"
+              memory: "8Gi"
           env:
             - name: GITLAB_OMNIBUS_CONFIG
               value: |
@@ -97,6 +115,9 @@ spec:
                 prometheus['enable'] = false;
                 node_exporter['enable'] = false;
                 redis_exporter['enable'] = false;
+                # gitlab sizes these from the cpu count ( the node went from 2 to 4 vCPU shortly before the OOMKill ), so cap them
+                puma['worker_processes'] = 2;
+                sidekiq['concurrency'] = 10;
           ports:
             - name: http
               containerPort: 80
