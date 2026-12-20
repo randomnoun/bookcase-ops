@@ -18,3 +18,9 @@ traefik_https_host_port: 8443
 # "nginx" means traefik adopts the existing Ingresses unchanged ( the apps still say 'nginx' ), so nothing in the app roles
 # has to change until the cutover is done. Change this to "traefik" ( and the apps' classes with it ) afterwards.
 traefik_watch_ingress_class: "nginx"
+
+# Traefik plugins ( https://plugins.traefik.io/ ), as  name: { moduleName, version }.
+# They're downloaded by traefik itself at startup, so the pod needs outbound internet access, and they run inside the proxy
+# for every request: pin an exact version, and read the source before adding one.
+# If a download fails traefik still starts, but any Middleware using that plugin errors.
+traefik_plugins: {}

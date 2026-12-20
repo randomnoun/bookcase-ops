@@ -12,3 +12,11 @@ kube_context_traefik: "bnekub03"
 traefik_node_name: "bnenod04"
 traefik_http_host_port: 80
 traefik_https_host_port: 443
+
+# htransformation ( v0.4.1 ): rewrites response headers by regex. Used for what nginx's  proxy_cookie_path  did ( Set-Cookie  Path=  rewrites ).
+# Source reviewed at v0.4.1: ~600 lines, header manipulation only ( no network / exec / filesystem / env access ).
+# v0.5.0 is out ( 2026-12-05 ); stay on 0.4.1 until it's been looked at.
+traefik_plugins:
+  htransformation:
+    moduleName: "github.com/tomMoulard/htransformation"
+    version: "v0.4.1"

@@ -62,3 +62,9 @@ resources:
     memory: "128Mi"
   limits:
     memory: "512Mi"
+
+{% if traefik_plugins | length > 0 %}
+# the chart mounts an emptyDir at /plugins-storage for these itself ( the root filesystem is read-only )
+experimental:
+  plugins: {{ traefik_plugins | to_json }}
+{% endif %}
