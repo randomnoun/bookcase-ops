@@ -104,11 +104,11 @@ spec:
                 gitlab_rails['smtp_port'] = {{ gitlab_smtp_port }};
                 gitlab_rails['smtp_user_name'] = "{{ gitlab_smtp_username }}";
                 gitlab_rails['smtp_password'] = "{{ gitlab_smtp_password }}";
-                gitlab_rails['smtp_domain'] = "jacobistrategies.com";
+                gitlab_rails['smtp_domain'] = "randomnoun.com";
                 gitlab_rails['smtp_authentication'] = "login";
                 gitlab_rails['smtp_enable_starttls_auto'] = "true";
-                gitlab_rails['gitlab_email_from'] = 'gitlab@jacobistrategies.com';
-                gitlab_rails['gitlab_email_reply_to'] = 'noreply@jacobistrategies.com';
+                gitlab_rails['gitlab_email_from'] = 'gitlab@randomnoun.com';
+                gitlab_rails['gitlab_email_reply_to'] = 'noreply@randomnoun.com';
                 gitlab_rails['gitlab_email_display_name'] = "GitLab";
                 nginx['listen_port'] = 80;
                 nginx['listen_https'] = false;
