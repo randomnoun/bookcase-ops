@@ -7,6 +7,8 @@ traefik_node_name: "bnenod04"
 traefik_http_host_port: 80
 traefik_https_host_port: 443
 
+traefik_alias_headers_strategy: delete
+
 # our own request id plugin ( roles/kubernetes-traefik/files/requestid )
 traefik_request_id_enabled: true
 
