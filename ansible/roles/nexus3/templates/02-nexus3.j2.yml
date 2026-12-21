@@ -139,18 +139,6 @@ data:
   tls.key: "{{ nexus3_docker_combined_tls_secret_key }}"
 
 ---
-kind: ConfigMap
-apiVersion: v1
-metadata:
-  name: nginx-config
-# from tasks/main.yml I guess   
-#  namespace: nginx-ingress
-data:
-  proxy-connect-timeout: "10s"
-  proxy-read-timeout: "10s"
-  client-max-body-size: "2m"
-
----
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
