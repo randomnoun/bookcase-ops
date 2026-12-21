@@ -24,3 +24,16 @@ traefik_watch_ingress_class: "nginx"
 # for every request: pin an exact version, and read the source before adding one.
 # If a download fails traefik still starts, but any Middleware using that plugin errors.
 traefik_plugins: {}
+
+# Our own request id plugin ( files/requestid, with unit tests: cd files/requestid && go test ). It gives each request a
+# random 32 hex character ID, as request headers for the backend and a response header for the caller; see its package comment.
+# It's loaded from a ConfigMap rather than downloaded. This only makes the plugin available: a Middleware has to use it
+#   ( plugin: { requestid: { Headers: [X-Request-Id] } } ) and an Ingress has to reference that Middleware.
+traefik_request_id_enabled: false
+
+# access log format: "" ( traefik's default, the common log format ), "json" or "genericCLF".
+# Choosing which headers are logged ( traefik_accesslog_header_names below ) only works with "json".
+traefik_accesslog_format: ""
+
+# request / response headers to keep in traefik's access log, as  { "Header-Name": "keep" }. Headers are dropped otherwise.
+traefik_accesslog_header_names: {}

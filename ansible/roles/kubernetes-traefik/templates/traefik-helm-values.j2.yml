@@ -55,6 +55,15 @@ ports:
 
 accessLog:
   enabled: true
+{% if traefik_accesslog_format %}
+  format: {{ traefik_accesslog_format }}
+{% endif %}
+{% if traefik_accesslog_header_names | length > 0 %}
+  # headers are dropped from the access log unless listed here ( name: keep )
+  fields:
+    headers:
+      names: {{ traefik_accesslog_header_names | to_json }}
+{% endif %}
 
 resources:
   requests:
@@ -63,8 +72,22 @@ resources:
   limits:
     memory: "512Mi"
 
-{% if traefik_plugins | length > 0 %}
-# the chart mounts an emptyDir at /plugins-storage for these itself ( the root filesystem is read-only )
+{% if traefik_plugins | length > 0 or traefik_request_id_enabled %}
 experimental:
+{% if traefik_plugins | length > 0 %}
+  # catalog plugins: downloaded at startup. The chart mounts an emptyDir at /plugins-storage for these itself ( the root filesystem is read-only )
   plugins: {{ traefik_plugins | to_json }}
+{% endif %}
+{% if traefik_request_id_enabled %}
+  # our own request id plugin ( files/requestid ). The chart puts the source in a ConfigMap and mounts it, so nothing is downloaded.
+  localPlugins:
+    requestid:
+      moduleName: github.com/randomnoun/requestid
+      mountPath: /plugins-local/src/github.com/randomnoun/requestid
+      type: inlinePlugin
+      source:
+        go.mod: {{ lookup('file', 'requestid/go.mod') | to_json }}
+        .traefik.yml: {{ lookup('file', 'requestid/.traefik.yml') | to_json }}
+        requestid.go: {{ lookup('file', 'requestid/requestid.go') | to_json }}
+{% endif %}
 {% endif %}

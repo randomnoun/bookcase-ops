@@ -16,6 +16,15 @@ traefik_https_host_port: 443
 # htransformation ( v0.4.1 ): rewrites response headers by regex. Used for what nginx's  proxy_cookie_path  did ( Set-Cookie  Path=  rewrites ).
 # Source reviewed at v0.4.1: ~600 lines, header manipulation only ( no network / exec / filesystem / env access ).
 # v0.5.0 is out ( 2026-12-05 ); stay on 0.4.1 until it's been looked at.
+traefik_request_id_enabled: true
+
+# json, so the headers below can be added to the access log ( the common format can't show them ). Set "" to go back to the old format.
+traefik_accesslog_format: json
+
+# the request id header: shows up in the access log as  request_X-Request-Id  ( what the backend was sent ) and  downstream_X-Request-Id  ( what the caller got )
+traefik_accesslog_header_names:
+  X-Request-Id: keep
+
 traefik_plugins:
   htransformation:
     moduleName: "github.com/tomMoulard/htransformation"

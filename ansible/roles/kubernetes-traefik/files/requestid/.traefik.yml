@@ -1,0 +1,12 @@
+displayName: Request ID
+type: middleware
+
+import: github.com/randomnoun/requestid
+
+summary: |
+  Gives every request a random, server-generated ID ( 16 bytes as 32 hex characters, like nginx's $request_id ), set as
+  request headers for the backend and as a response header for the caller, so a request can be traced through the logs.
+
+testData:
+  Headers:
+    - X-Request-Id
