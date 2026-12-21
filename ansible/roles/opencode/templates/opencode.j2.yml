@@ -200,11 +200,6 @@ metadata:
   name: opencode-web-ingress
   annotations:
     kubernetes.io/ingress.class: "traefik"
-    nginx.org/client-max-body-size: "0"
-    # agent runs are long-lived and streamed (SSE / websockets)
-    nginx.org/proxy-read-timeout: "3600s"
-    nginx.org/proxy-send-timeout: "3600s"
-    nginx.org/websocket-services: "web"
 spec:
   tls:
     - hosts:

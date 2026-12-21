@@ -124,14 +124,6 @@ metadata:
   name: open-webui-web-ingress
   annotations:
     kubernetes.io/ingress.class: "traefik"
-    nginx.org/client-max-body-size: "0"
-    nginx.org/proxy-read-timeout: "600s"
-    nginx.org/proxy-send-timeout: "600s"
-    # without this, nginx treats the Socket.IO WebSocket upgrade as a plain
-    # HTTP request and returns 400 - the chat response generates fine on
-    # the backend, but open-webui's frontend has no live channel to stream
-    # it back over, so the UI just sits there looking frozen
-    nginx.org/websocket-services: "web"
 spec:
   tls:
     - hosts:

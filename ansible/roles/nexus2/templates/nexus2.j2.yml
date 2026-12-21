@@ -97,16 +97,10 @@ kind: Ingress
 metadata:
   name: nexus2-ingress
   annotations:
-# OK, so it's the annotations at https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/
-# not the annotations at https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/  
     kubernetes.io/ingress.class: "traefik"
-    nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
     # traefik: outrank its catch-all http->https redirect ( priority 1000, see kubernetes-traefik ), so plain http stays served
     traefik.ingress.kubernetes.io/router.priority: "2000"
-    nginx.org/client-max-body-size: "0"
-    nginx.org/proxy-read-timeout: "600s"
-    nginx.org/proxy-send-timeout: "600s"
     
 spec:
   tls:

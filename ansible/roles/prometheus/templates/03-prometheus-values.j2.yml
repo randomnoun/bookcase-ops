@@ -64,7 +64,6 @@ prometheus:
               storage: "{{ prometheus_volume_size_gb }}Gi"
   ingress:
     enabled: true
-#    ingressClassName: {{ prometheus_ingress_class }}
     annotations:
       kubernetes.io/ingress.class: "traefik"
     hosts:
@@ -96,7 +95,6 @@ alertmanager:
               storage: "{{ alertmanager_volume_size_gb }}Gi"
   ingress:
     enabled: true
-#    ingressClassName: {{ prometheus_ingress_class }}
     annotations:
       kubernetes.io/ingress.class: "traefik"
     hosts:

@@ -2,7 +2,6 @@ kube_context_litellm: ""
 kube_namespace_litellm: "dev-litellm"
 
 litellm_ingress_host: ""
-litellm_ingress_class: ""
 litellm_tls_secret_cert: ""
 litellm_tls_secret_key: ""
 

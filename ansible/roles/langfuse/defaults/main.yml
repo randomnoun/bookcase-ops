@@ -3,7 +3,6 @@ kube_namespace_langfuse: "dev-langfuse"
 kube_storageclass_langfuse: "freenas-nfs"
 
 langfuse_ingress_host: ""
-langfuse_ingress_class: ""
 langfuse_tls_secret_cert: ""
 langfuse_tls_secret_key: ""
 

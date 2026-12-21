@@ -101,10 +101,6 @@ metadata:
   name: commafeed-ingress
   annotations:
     kubernetes.io/ingress.class: "traefik"
-    nginx.org/redirect-to-https: "false"
-    nginx.org/client-max-body-size: "0"
-    nginx.org/proxy-read-timeout: "600s"
-    nginx.org/proxy-send-timeout: "600s"
     
 spec:
   tls:

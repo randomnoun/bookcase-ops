@@ -4,7 +4,6 @@ kube_storageclass_prometheus: "bnenas05-nfs-csi"
 prometheus_deployment_name: "bnekub03"
 
 prometheus_ingress_host: "prometheus.dev.randomnoun"
-prometheus_ingress_class: "nginx-internal"
 
 alertmanager_ingress_host: "alertmanager.dev.randomnoun"
 

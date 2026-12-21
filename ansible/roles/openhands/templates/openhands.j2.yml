@@ -140,11 +140,6 @@ metadata:
   name: openhands-web-ingress
   annotations:
     kubernetes.io/ingress.class: "traefik"
-    nginx.org/client-max-body-size: "0"
-    nginx.org/proxy-read-timeout: "3600s"
-    nginx.org/proxy-send-timeout: "3600s"
-    # the agent server streams over WebSockets on /sockets
-    nginx.org/websocket-services: "web"
 spec:
   tls:
     - hosts:
