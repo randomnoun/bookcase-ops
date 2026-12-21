@@ -1,21 +1,13 @@
 kube_context_traefik: "bnekub03"
 
-# stage 1: side by side with nginx-ingress, on a node the DNS doesn't point at, on alternate ports.
-# test with e.g.  curl --resolve gitlab.dev.randomnoun:8443:192.168.0.145 https://gitlab.dev.randomnoun:8443/
-#traefik_node_name: "bnenod05"
-#traefik_http_host_port: 8080
-#traefik_https_host_port: 8443
-
-# stage 2 ( cutover ): the apps' CNAMEs point at bnenod04, so traefik takes over 80 / 443 there.
-# nginx-ingress has to be stopped on that node first or the host ports clash. NB the nginx-ingress DaemonSet has no
-# node exclusion yet; that needs adding to roles/kubernetes-nginx-ingress/templates/11-nginx-ingress.yaml before this stage.
+# the apps' DNS names are CNAMEs to bnenod04, so traefik listens on 80 / 443 there.
+# To run a second ingress controller alongside it for testing, put this one on other ports ( e.g. 8080 / 8443 ) and test with
+#   curl --resolve app.dev.randomnoun:8443:<node ip> https://app.dev.randomnoun:8443/
 traefik_node_name: "bnenod04"
 traefik_http_host_port: 80
 traefik_https_host_port: 443
 
-# htransformation ( v0.4.1 ): rewrites response headers by regex. Used for what nginx's  proxy_cookie_path  did ( Set-Cookie  Path=  rewrites ).
-# Source reviewed at v0.4.1: ~600 lines, header manipulation only ( no network / exec / filesystem / env access ).
-# v0.5.0 is out ( 2026-12-05 ); stay on 0.4.1 until it's been looked at.
+# our own request id plugin ( roles/kubernetes-traefik/files/requestid )
 traefik_request_id_enabled: true
 
 # json, so the headers below can be added to the access log ( the common format can't show them ). Set "" to go back to the old format.
@@ -25,6 +17,9 @@ traefik_accesslog_format: json
 traefik_accesslog_header_names:
   X-Request-Id: keep
 
+# htransformation ( v0.4.1 ): rewrites response headers by regex. Used for what nginx's  proxy_cookie_path  did ( Set-Cookie  Path=  rewrites ).
+# Source reviewed at v0.4.1: ~600 lines, header manipulation only ( no network / exec / filesystem / env access ).
+# v0.5.0 is out ( 2026-12-05 ); stay on 0.4.1 until it's been looked at.
 traefik_plugins:
   htransformation:
     moduleName: "github.com/tomMoulard/htransformation"

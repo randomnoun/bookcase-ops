@@ -8,11 +8,6 @@
           role: kubernetes-democratic-csi
           var_files: [bnekub03]
 
-        - name: kubernetes-nginx-ingress
-          role: kubernetes-nginx-ingress
-          var_files: [bnekub03]
-
-        # replaces kubernetes-nginx-ingress; runs alongside it on bnenod05 ( alternate host ports ) until the cutover
         - name: kubernetes-traefik
           role: kubernetes-traefik
           var_files: [bnekub03]

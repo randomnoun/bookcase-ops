@@ -9,14 +9,15 @@ traefik_chart_version: "43.3.1"
 # DNS for the apps points at a single node, so only that node needs to be running an ingress controller.
 traefik_node_name: ""
 
-# host ports traefik listens on, on that node.
-# 8080 / 8443 while it runs alongside nginx-ingress ( which holds 80 / 443 on every node ), 80 / 443 once it replaces it.
+# host ports traefik listens on, on that node: 80 / 443 so that the apps' DNS names ( which point at that node ) just work.
+# These defaults are for running a second ingress controller alongside it, on other ports, to test with.
 traefik_http_host_port: 8080
 traefik_https_host_port: 8443
 
 # which Ingresses traefik picks up: those with this kubernetes.io/ingress.class annotation, or this IngressClass name.
-# "nginx" means traefik adopts the existing Ingresses unchanged ( the apps still say 'nginx' ), so nothing in the app roles
-# has to change until the cutover is done. Change this to "traefik" ( and the apps' classes with it ) afterwards.
+# "nginx" is what the apps' Ingresses still say, from when nginx-ingress was the controller, so traefik adopts them unchanged.
+# Renaming the class to "traefik" means changing it here and in every app role. The class is a startup argument, so traefik restarts,
+# and every app is unclaimed for about a minute while that happens.
 traefik_watch_ingress_class: "nginx"
 
 # Traefik plugins ( https://plugins.traefik.io/ ), as  name: { moduleName, version }.

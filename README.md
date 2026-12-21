@@ -35,7 +35,7 @@ Okay so what you've got is:
 * [packer-ubuntu-kubernetes](packer-ubuntu-kubernetes/) - a packer script to create a kubernetes 1.35 cluster / API server running on ubuntu 24
 * [packer-ubuntu-kubernetes-node](packer-ubuntu-kubernetes-node/) - a packer script to create a kubernetes 1.35 node running on ubuntu 24
 * [ansible](ansible/README.md) - an ansible repository which deploys the following into kubernetes
-   * nginx-ingress - to handle traffic into the cluster
+   * traefik - to handle traffic into the cluster
    * democratic-csi - to handle storage for k8s pods ( connects to the TrueNAS SCALE box over NFS )
    * prometheus - monitoring
    * grafana - a dashboard for the statistics captured in prometheus ( once it's running, see [SETUP-GRAFANA.md](setup/SETUP-GRAFANA.md) )

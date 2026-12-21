@@ -1,5 +1,5 @@
-# nginx-ingress redirects http -> https for every ingress that has a tls section, unless it carries
-# ingress.kubernetes.io/ssl-redirect: "false" ( gitlab, nexus2, nexus3 + its docker registries ).
+# The http -> https redirect: every ingress that has a tls section is redirected, unless it carries
+# ingress.kubernetes.io/ssl-redirect: "false" ( gitlab, nexus2, nexus3 + its docker registries ). That's how nginx-ingress did it.
 # Traefik doesn't read that annotation, so the same rule is built from two parts:
 #   * this catch-all router on the plain-http entrypoint, at priority 1000, redirecting everything to https
 #   * traefik.ingress.kubernetes.io/router.priority: "2000" on those opt-out ingresses, which makes their own http router win over it

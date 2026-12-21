@@ -46,17 +46,12 @@ The system components installed are:
 * **kubernetes-democratic-csi**
    * CSI stands for 'container storage interface', which is a way kubernetes abstracts away filesystems, which you'd think was already a good enough abstraction for most people.
    * `democratic-csi` is an [open source project](https://github.com/democratic-csi/democratic-csi) providing CSI drivers for for freenas ( now named TrueNAS ),  so you can do things like provision PVCs ( persistent volume claims ) on the nas.  
-* **kubernetes-nginx-ingress**
-   * an ingress is how you get network traffic into you applications in kubernetes. This one uses [nginx](https://nginx.org/en/).
-   * There appears to be two flavours of nginx ingresses: one that uses [`nginx.ingress.*` annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/), and one that uses [`org.nginx.*` annotations](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/).  
-     Our ingresses use `org.nginx.*` annotations.
-   * It doesn't use the helm-installed nginx ingress either, because that won't work unless you have a real loadbalancer, unless you install something called [MetalLB](https://metallb.universe.tf/) which [doesn't work either](https://metallb.universe.tf/configuration/calico/).
 * **kubernetes-traefik**
-   * [Traefik](https://traefik.io/traefik/), which is replacing `kubernetes-nginx-ingress`. Installed from the `traefik/traefik` helm chart ( pinned in the role's defaults ), as a DaemonSet on host ports with no LoadBalancer Service, the same shape as the nginx one.
-   * It's set to pick up Ingresses whose class is `nginx` ( `traefik_watch_ingress_class` ), so it serves the existing ingresses unchanged, and it ignores their `nginx.org/*` annotations. The ones that matter ( body size limits, timeouts ) are set on Traefik's entrypoints instead.
-   * While both are installed, Traefik runs on `bnenod05` on host ports 8080 / 8443, because nginx holds 80 / 443 on every node. Test an app against it with
-     `curl -k --resolve wiki.dev.randomnoun:8443:192.168.0.145 https://wiki.dev.randomnoun:8443/`
-   * The cutover is moving it to `bnenod04` on 80 / 443, which is where the app DNS names point; see `vars/kubernetes-traefik/bnekub03.vars.yml`.
+   * an ingress is how you get network traffic into your applications in kubernetes. This one is [Traefik](https://traefik.io/traefik/), installed from the `traefik/traefik` helm chart ( pinned in the role's defaults ).
+   * It runs as a DaemonSet on host ports 80 / 443 of one node ( `bnenod04`, which is where the app DNS names point ), with no LoadBalancer Service in front of it, because there's no real loadbalancer here ( [MetalLB](https://metallb.universe.tf/) [didn't work](https://metallb.universe.tf/configuration/calico/) either ).
+   * I was running the F5 `nginx/kubernetes-ingress` controller before this, so ingresses still have the class name of `nginx`, because that's what the apps still say; traefik ignores the `nginx.org/*` annotations.
+   * Two plugins are loaded: [htransformation](https://github.com/tomMoulard/htransformation) from the plugin catalog ( rewrites response headers, e.g. cookie paths ), and a custom `requestid` plugin ( `roles/kubernetes-traefik/files/requestid`, with unit tests ), which gives each request a random 32 character ID that apps and logs can use to trace it.
+   * The access log is JSON, so that it can include that request ID.
 * **prometheus**
    * prometheus is used for event monitoring and alerting. It's a time series database containing metrics scraped from the other containers in the cluster.
    * there's also an 'alertmanager' component which presumably manages alerts.
@@ -88,13 +83,9 @@ ansible-playbook -vvv -e deployments=bnekub03 k8s_system_bnekub03.yml
 To verify it's up, run
 
 ```
-knoxg@bnekub03:~$ kubectl -n nginx-ingress get daemonset
-NAME            DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE
-nginx-ingress   1         1         0       1            0           <none>          2s
-
-knoxg@bnekub03:~$ kubectl -n nginx-ingress get pods
-NAME                  READY   STATUS    RESTARTS   AGE
-nginx-ingress-s6rqh   1/1     Running   0          37s
+knoxg@bnekub03:~$ kubectl -n traefik get daemonset
+knoxg@bnekub03:~$ kubectl -n traefik get pods                  # expect 1/1 Running
+knoxg@bnekub03:~$ kubectl -n traefik logs ds/traefik --tail=20  # expect "Plugins loaded"
 ```
 
 and when it doesn't start up properly, well, that's what google's for.

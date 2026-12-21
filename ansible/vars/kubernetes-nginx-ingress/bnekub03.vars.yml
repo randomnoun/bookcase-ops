@@ -1,9 +1,0 @@
-kube_context_nginx: "bnekub03"
-
-# nginx-ingress has been replaced by traefik ( kubernetes-traefik ). Run this role once to remove it, then delete the role.
-nginx_ingress_state: "absent"
-
-# cutover to traefik: nginx-ingress leaves bnenod04 so traefik can take host ports 80 / 443 there
-# ( with the matching traefik_node_name / host ports in vars/kubernetes-traefik/bnekub03.vars.yml )
-nginx_excluded_nodes: ["bnenod04"]
-
