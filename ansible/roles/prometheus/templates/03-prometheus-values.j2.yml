@@ -66,7 +66,7 @@ prometheus:
     enabled: true
 #    ingressClassName: {{ prometheus_ingress_class }}
     annotations:
-      kubernetes.io/ingress.class: "nginx"
+      kubernetes.io/ingress.class: "traefik"
     hosts:
       - {{ prometheus_ingress_host }}
     tls:
@@ -98,7 +98,7 @@ alertmanager:
     enabled: true
 #    ingressClassName: {{ prometheus_ingress_class }}
     annotations:
-      kubernetes.io/ingress.class: "nginx"
+      kubernetes.io/ingress.class: "traefik"
     hosts:
       - {{ alertmanager_ingress_host }}
     paths:

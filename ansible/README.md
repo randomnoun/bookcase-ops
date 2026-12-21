@@ -49,7 +49,7 @@ The system components installed are:
 * **kubernetes-traefik**
    * an ingress is how you get network traffic into your applications in kubernetes. This one is [Traefik](https://traefik.io/traefik/), installed from the `traefik/traefik` helm chart ( pinned in the role's defaults ).
    * It runs as a DaemonSet on host ports 80 / 443 of one node ( `bnenod04`, which is where the app DNS names point ), with no LoadBalancer Service in front of it, because there's no real loadbalancer here ( [MetalLB](https://metallb.universe.tf/) [didn't work](https://metallb.universe.tf/configuration/calico/) either ).
-   * I was running the F5 `nginx/kubernetes-ingress` controller before this, so ingresses still have the class name of `nginx`, because that's what the apps still say; traefik ignores the `nginx.org/*` annotations.
+   * I was running the F5 `nginx/kubernetes-ingress` controller before this. Ingresses name `traefik` as their class ( the `kubernetes.io/ingress.class` annotation ), and traefik ignores the `nginx.org/*` annotations that are still on some of them.
    * Two plugins are loaded: [htransformation](https://github.com/tomMoulard/htransformation) from the plugin catalog ( rewrites response headers, e.g. cookie paths ), and a custom `requestid` plugin ( `roles/kubernetes-traefik/files/requestid`, with unit tests ), which gives each request a random 32 character ID that apps and logs can use to trace it.
    * The access log is JSON, so that it can include that request ID.
 * **prometheus**

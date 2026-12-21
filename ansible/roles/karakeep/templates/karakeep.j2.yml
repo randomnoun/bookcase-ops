@@ -215,7 +215,7 @@ metadata:
   name: karakeep-web-ingress
   # namespace: karakeep
   annotations:
-    kubernetes.io/ingress.class: "nginx"  
+    kubernetes.io/ingress.class: "traefik"  
 spec:
   tls:
     - hosts:

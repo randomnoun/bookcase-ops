@@ -15,10 +15,9 @@ traefik_http_host_port: 8080
 traefik_https_host_port: 8443
 
 # which Ingresses traefik picks up: those with this kubernetes.io/ingress.class annotation, or this IngressClass name.
-# "nginx" is what the apps' Ingresses still say, from when nginx-ingress was the controller, so traefik adopts them unchanged.
-# Renaming the class to "traefik" means changing it here and in every app role. The class is a startup argument, so traefik restarts,
-# and every app is unclaimed for about a minute while that happens.
-traefik_watch_ingress_class: "nginx"
+# The class is a startup argument, so changing it restarts traefik, and every app is unclaimed for about a minute while that
+# happens: the class on every Ingress has to change at the same time ( kubectl annotate ingress -A --all kubernetes.io/ingress.class=... --overwrite ).
+traefik_watch_ingress_class: "traefik"
 
 # Traefik plugins ( https://plugins.traefik.io/ ), as  name: { moduleName, version }.
 # They're downloaded by traefik itself at startup, so the pod needs outbound internet access, and they run inside the proxy

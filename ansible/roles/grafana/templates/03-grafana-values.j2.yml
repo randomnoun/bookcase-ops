@@ -1,9 +1,8 @@
 ingress:
   enabled: true
-  # the class is set by annotation, as on every other ingress, and not by ingressClassName: traefik only adopts
-  # annotation-classed ingresses while it's watching 'nginx' ( see kubernetes-traefik ). Kubernetes rejects an Ingress that sets both.
+  # the class is set by annotation, as on every other ingress. Kubernetes rejects an Ingress that sets both this and ingressClassName.
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
   hosts:
     - {{ grafana_ingress_host }}
   tls:

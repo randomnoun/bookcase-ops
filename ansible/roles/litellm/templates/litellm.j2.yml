@@ -128,7 +128,7 @@ kind: Ingress
 metadata:
   name: litellm-web-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
 spec:
   tls:
     - hosts:

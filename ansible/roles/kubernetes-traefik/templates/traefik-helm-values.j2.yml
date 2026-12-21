@@ -25,11 +25,10 @@ updateStrategy:
 nodeSelector:
   kubernetes.io/hostname: "{{ traefik_node_name }}"
 
-# Not the default class: every app names its class explicitly ( 'nginx' for now, see traefik_watch_ingress_class ).
-# Make this the default once the apps have been renamed to 'traefik'.
+# The default class, so an Ingress that doesn't name one is picked up too ( the apps all name 'traefik' explicitly anyway ).
 ingressClass:
   enabled: true
-  isDefaultClass: false
+  isDefaultClass: true
   name: traefik
 
 providers:

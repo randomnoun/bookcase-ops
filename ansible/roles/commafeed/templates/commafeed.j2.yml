@@ -100,7 +100,7 @@ kind: Ingress
 metadata:
   name: commafeed-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     nginx.org/redirect-to-https: "false"
     nginx.org/client-max-body-size: "0"
     nginx.org/proxy-read-timeout: "600s"

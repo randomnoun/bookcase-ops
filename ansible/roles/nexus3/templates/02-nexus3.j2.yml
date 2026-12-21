@@ -158,7 +158,7 @@ metadata:
   annotations:
 # OK, so it's the annotations at https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/
 # not the annotations at https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/  
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
@@ -190,7 +190,7 @@ kind: Ingress
 metadata:
   name: docker-snapshots-nexus3-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"
@@ -219,7 +219,7 @@ kind: Ingress
 metadata:
   name: docker-releases-nexus3-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     nginx.org/client-max-body-size: "0"
     nginx.org/proxy-read-timeout: "900s"
     nginx.org/proxy-send-timeout: "900s"
@@ -250,7 +250,7 @@ kind: Ingress
 metadata:
   name: docker-combined-nexus3-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     nginx.org/client-max-body-size: "0"
     nginx.org/redirect-to-https: "false"
     ingress.kubernetes.io/ssl-redirect: "false"

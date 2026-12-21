@@ -293,7 +293,7 @@ kind: Ingress
 metadata:
   name: langfuse-web-ingress
   annotations:
-    kubernetes.io/ingress.class: "nginx"
+    kubernetes.io/ingress.class: "traefik"
     # litellm posts batches of spans over OTLP, which can exceed nginx's 1m default
     nginx.org/client-max-body-size: "50m"
 spec:

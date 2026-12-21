@@ -116,7 +116,7 @@ metadata:
   name: atuin-web-ingress
   # namespace: atuin
   annotations:
-    kubernetes.io/ingress.class: "nginx"  
+    kubernetes.io/ingress.class: "traefik"  
 spec:
   tls:
     - hosts:
