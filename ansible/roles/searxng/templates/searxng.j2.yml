@@ -39,8 +39,9 @@ spec:
     spec:
       containers:
         - name: searxng
-          image: docker.io/searxng/searxng:latest
-          imagePullPolicy: Always
+          # pinned ( 2026-12-21 )
+          image: docker.io/searxng/searxng:2026.12.20-7338ddb46
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
           volumeMounts:

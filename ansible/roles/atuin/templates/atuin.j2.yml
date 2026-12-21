@@ -41,8 +41,9 @@ spec:
     spec:
       containers:
         - name: atuin
-          image: ghcr.io/atuinsh/atuin:latest
-          imagePullPolicy: Always
+          # pinned ( 2026-12-21 )
+          image: ghcr.io/atuinsh/atuin:18.24.2-1
+          imagePullPolicy: IfNotPresent
           # needed to resolve bnesql02 from within the container. Note that 'Default' isn't the default, 'ClusterFirst' is
           dnsPolicy: Default
           ports:

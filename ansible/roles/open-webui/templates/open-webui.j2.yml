@@ -53,8 +53,9 @@ spec:
       dnsPolicy: ClusterFirst
       containers:
         - name: open-webui
-          image: ghcr.io/open-webui/open-webui:main
-          imagePullPolicy: Always
+          # pinned ( 2026-12-21 )
+          image: ghcr.io/open-webui/open-webui:main@sha256:f910de1a833329094ae470cf4dafadebd11dbc597e18a40023e6dc1ae551edd6
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
           env:

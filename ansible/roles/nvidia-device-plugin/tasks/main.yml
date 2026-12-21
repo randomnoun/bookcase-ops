@@ -23,4 +23,6 @@
     release_name: "nvidia-device-plugin"
     wait: true
     chart_ref: "nvdp/nvidia-device-plugin"
+    # pinned ( 2026-12-21 )
+    chart_version: "0.20.1"
     values: "{{ lookup('template', 'nvidia-device-plugin-helm-values.j2.yml') | from_yaml }}"

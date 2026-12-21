@@ -39,8 +39,9 @@ spec:
       runtimeClassName: "{{ ollama_gpu_runtime_class_name }}"
       containers:
         - name: ollama
-          image: ollama/ollama:latest
-          imagePullPolicy: Always
+          # pinned ( 2026-12-21 )
+          image: ollama/ollama:0.40.25
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 11434
           env:

@@ -34,8 +34,9 @@ spec:
       dnsPolicy: Default
       containers:
         - name: wakapi
-          image: ghcr.io/muety/wakapi:latest
-          imagePullPolicy: Always
+          # pinned ( 2026-12-21 )
+          image: ghcr.io/muety/wakapi:2.20.0
+          imagePullPolicy: IfNotPresent
           # needed to resolve bnesql02 from within the container. Note that 'Default' isn't the default, 'ClusterFirst' is
           dnsPolicy: Default
           ports:
