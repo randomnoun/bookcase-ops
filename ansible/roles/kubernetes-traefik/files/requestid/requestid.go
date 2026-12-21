@@ -14,6 +14,16 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"strings"
+)
+
+// The characters allowed in a client-supplied ID, and in a header name. These are checked with strings.ContainsRune rather than
+// with range comparisons in a switch. Traefik runs plugins in the Yaegi interpreter, and an earlier version written with a switch
+// rejected "X-Apache-Id" as a header name there, although it passed under the Go compiler. The exact cause wasn't isolated, so
+// keep this code plain: standard library calls over simple loops.
+const (
+	idChars     = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+	headerChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
 )
 
 const (
@@ -65,7 +75,7 @@ func New(_ context.Context, next http.Handler, config *Config, name string) (htt
 	canonical := make([]string, 0, len(headers))
 	for _, h := range headers {
 		if !validHeaderName(h) {
-			return nil, fmt.Errorf("requestid %s: invalid header name %q", name, h)
+			return nil, fmt.Errorf("requestid %s: invalid header name %q ( %s )", name, h, whyInvalid(h, headerChars))
 		}
 		canonical = append(canonical, http.CanonicalHeaderKey(h))
 	}
@@ -75,7 +85,7 @@ func New(_ context.Context, next http.Handler, config *Config, name string) (htt
 		responseHeader = canonical[0]
 		if config.ResponseHeader != "" {
 			if !validHeaderName(config.ResponseHeader) {
-				return nil, fmt.Errorf("requestid %s: invalid response header name %q", name, config.ResponseHeader)
+				return nil, fmt.Errorf("requestid %s: invalid response header name %q ( %s )", name, config.ResponseHeader, whyInvalid(config.ResponseHeader, headerChars))
 			}
 			responseHeader = http.CanonicalHeaderKey(config.ResponseHeader)
 		}
@@ -138,29 +148,32 @@ func existingID(s string, maxLen int) string {
 
 // validID allows letters, digits and . _ - only, so a client can't smuggle anything odd into the logs.
 func validID(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
-		default:
-			return false
+	return badIndex(s, idChars) < 0
+}
+
+// badIndex returns the index of the first character of s that isn't in allowed, or -1 if they all are.
+func badIndex(s string, allowed string) int {
+	for i, r := range s {
+		if !strings.ContainsRune(allowed, r) {
+			return i
 		}
 	}
-	return true
+	return -1
+}
+
+// whyInvalid describes what's wrong with s, for error messages.
+func whyInvalid(s string, allowed string) string {
+	if s == "" {
+		return "it's empty"
+	}
+	i := badIndex(s, allowed)
+	if i < 0 {
+		return "no bad character found"
+	}
+	return fmt.Sprintf("character %q at position %d isn't allowed", s[i:i+1], i)
 }
 
 // validHeaderName allows letters, digits and - only ( a plain HTTP header name; no underscores, which some backends alias to - ).
 func validHeaderName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
-		default:
-			return false
-		}
-	}
-	return true
+	return s != "" && badIndex(s, headerChars) < 0
 }

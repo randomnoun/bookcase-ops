@@ -185,3 +185,52 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		}
 	}
 }
+
+// Regression: under Traefik's Yaegi interpreter an earlier version rejected "X-Correlation-Id" ( a valid name ) as invalid.
+func TestValidHeaderNamesAreAccepted(t *testing.T) {
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+
+	for _, h := range []string{"X-Correlation-Id", "x-correlation-id", "X-Request-Id", "A", "Z", "a", "z", "0", "9", "A-0-z-9"} {
+		cfg := CreateConfig()
+		cfg.Headers = []string{h}
+		cfg.ResponseHeader = h
+		if _, err := New(context.Background(), next, cfg, "test"); err != nil {
+			t.Errorf("%q should be a valid header name: %v", h, err)
+		}
+	}
+}
+
+func TestEveryAllowedCharacterIsAccepted(t *testing.T) {
+	if !validHeaderName(headerChars) {
+		t.Errorf("headerChars %q should be a valid header name", headerChars)
+	}
+	if !validID(idChars) {
+		t.Errorf("idChars %q should be a valid ID", idChars)
+	}
+	for _, bad := range []string{" ", "\"", ":", "/", "\n", "\t", "\x00", "é", "_"} {
+		if validHeaderName("a" + bad + "b") {
+			t.Errorf("a%sb should not be a valid header name", bad)
+		}
+	}
+	for _, bad := range []string{" ", "\"", ":", "/", "\n", "\t", "\x00", "é"} {
+		if validID("a" + bad + "b") {
+			t.Errorf("a%sb should not be a valid ID", bad)
+		}
+	}
+}
+
+func TestErrorSaysWhatIsWrong(t *testing.T) {
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+
+	cfg := CreateConfig()
+	cfg.Headers = []string{"X-Good", "X Bad"}
+	_, err := New(context.Background(), next, cfg, "test")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{`"X Bad"`, "position 1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should mention %s", err.Error(), want)
+		}
+	}
+}
