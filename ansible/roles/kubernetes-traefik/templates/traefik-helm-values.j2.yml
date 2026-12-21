@@ -7,6 +7,12 @@ global:
 
 deployment:
   kind: DaemonSet
+{% if traefik_request_id_enabled %}
+  # The request id plugin's source is in a ConfigMap, and traefik only reads plugins when it starts. Changing a ConfigMap doesn't
+  # restart a pod, so this hash of the source is put on the pod: change the plugin, and the pod is replaced and loads the new code.
+  podAnnotations:
+    checksum/requestid-plugin: "{{ (lookup('file', 'requestid/go.mod') ~ lookup('file', 'requestid/.traefik.yml') ~ lookup('file', 'requestid/requestid.go')) | hash('sha256') }}"
+{% endif %}
 
 # a host port can only be bound by one pod at a time, so a rolling update can't start the new pod ( surge ) before stopping the old one.
 # The chart's default is maxUnavailable 0 / maxSurge 1, which would leave the new pod Pending forever.
