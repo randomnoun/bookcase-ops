@@ -8,4 +8,4 @@ dcgm_exporter_node_selector_value: "nvidia"
 dcgm_exporter_runtime_class_name: "nvidia"
 
 # pinned chart version, see `helm search repo gpu-helm-charts/dcgm-exporter --versions`
-dcgm_exporter_chart_version: "4.8.4"
+dcgm_exporter_chart_version: "4.10.0"

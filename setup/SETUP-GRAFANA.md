@@ -60,23 +60,26 @@ looking at sonar's tokens/sec: it shows whether the cards are actually the bottl
 It's installed by the `dcgm-exporter` system role ( see [ansible/README.md](../ansible/README.md) ), which needs the `gpu-helm-charts` helm repo and the `prometheus` role applied first. 
 The exporter doesn't request `nvidia.com/gpu`, so it doesn't compete with ollama / sonar / tabbyapi for the GPUs, and it reads them while one of them is running. 
 Check Prometheus has found it at `https://prometheus.dev.randomnoun/targets` ( `serviceMonitor/dcgm-exporter/dcgm-exporter` should be `UP` ), 
-then try `DCGM_FI_DEV_GPU_UTIL` in Explore; you should get one series per GPU.
+then try `DCGM_FI_DEV_GPU_UTIL_RATIO` in Explore; you should get one series per GPU.
 
-To add a dashboard, go to Dashboards -> New -> Import, enter the ID `12239` ( "NVIDIA DCGM Exporter Dashboard" ) and click Load, then select the prometheus datasource. 
-It has 8 panels, and all of the metrics they use are in the exporter's default counters.
-That dashboard is from 2021, so some panels may need tweaking. If one's empty, look the metric up in Explore.
+To add a dashboard, go to Dashboards -> New -> Import, upload [ansible/dcgm-exporter-dashboard.json](../ansible/dcgm-exporter-dashboard.json) and select the prometheus datasource. 
+It's the dashboard the exporter ships ( `grafana/dcgm-exporter-dashboard.json` in NVIDIA/dcgm-exporter at 4.10.0, unmodified ), with 8 panels and the 4.9.0+ metric names and units.
+It's the same dashboard as the classic grafana.com `12239`, with the same UID ( `Oxed_c6Wz` ), but that one is from 2021 and queries names the exporter no longer produces, so if you imported it earlier, choose Overwrite when Grafana says it already exists.
+The Tensor Core Utilisation panel is empty on the 3090s, because no `DCGM_FI_PROF_*` metrics are exported for them ( see the note below ). If another panel is empty, look the metric up in Explore.
 
 Queries for your own panels:
 
 | What | Query |
 |---|---|
-| GPU utilisation % | `DCGM_FI_DEV_GPU_UTIL` |
-| VRAM used ( MiB ) | `DCGM_FI_DEV_FB_USED` |
-| VRAM free ( MiB ) | `DCGM_FI_DEV_FB_FREE` |
-| Power draw ( W ) | `DCGM_FI_DEV_POWER_USAGE` |
-| Temperature ( C ) | `DCGM_FI_DEV_GPU_TEMP` |
+| GPU utilisation ( 0 to 1; set the panel unit to "Percent ( 0.0-1.0 )" ) | `DCGM_FI_DEV_GPU_UTIL_RATIO` |
+| VRAM used ( bytes ) | `DCGM_FI_DEV_FB_USED_BYTES` |
+| VRAM free ( bytes ) | `DCGM_FI_DEV_FB_FREE_BYTES` |
+| Power draw ( W ) | `DCGM_FI_DEV_BOARD_POWER_WATTS` |
+| Temperature ( C ) | `DCGM_FI_DEV_GPU_TEMP_CELSIUS` |
 
-Putting `rate(aphrodite:generation_tokens_total[1m])` and `DCGM_FI_DEV_GPU_UTIL` on the same graph is the quickest way to see the relationship between throughput and GPU load.
+Exporter 4.9.0 renamed these and changed some units ( utilisation from a percentage to a ratio, memory from MiB to bytes ), and 4.10.0 renamed a few more. Data from before the role was upgraded to 4.10.0 is under the old names ( `DCGM_FI_DEV_GPU_UTIL`, `_FB_USED`, `_FB_FREE`, `_POWER_USAGE`, `_GPU_TEMP` ), so a query over an older window needs those.
+
+Putting `rate(aphrodite:generation_tokens_total[1m])` and `DCGM_FI_DEV_GPU_UTIL_RATIO` on the same graph is the quickest way to see the relationship between throughput and GPU load.
 
 The exporter's profiling metrics ( `DCGM_FI_PROF_*` ) aren't all supported on GeForce cards, so if one is missing it may be a hardware limitation and not a setup problem. 
 
