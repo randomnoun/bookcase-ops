@@ -1,0 +1,22 @@
+# this is in the 'prometheus' ansible role rather than the 'traefik' ansible role
+# as we need the 'PodMonitor' custom resource definition (CRD) to exist
+# before we can create an instance of that resource.
+# traefik is configured as a DaemonSet with no Service, so a PodMonitor rather than a ServiceMonitor.
+
+# note the PodMonitor itself is in the 'traefik' namespace (not the prometheus namespace), and that namespace has to carry the
+# prometheusEnabled: 'true' label ( the traefik role does that ), see podMonitorNamespaceSelector in 03-prometheus-values.j2.yml
+
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: traefik-podmonitor
+  namespace: traefik
+  labels:
+    # required to match podMonitorSelector in 03-prometheus-values.j2.yml
+    prometheus: default
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  podMetricsEndpoints:
+    - port: metrics

@@ -26,3 +26,12 @@
     # Raise it deliberately, after reading the chart's upgrade notes.
     chart_version: "91.9.0"
     values: "{{ lookup('template', '03-prometheus-values.j2.yml') | from_yaml }}"
+
+# needs the PodMonitor CRD from the helm release above, and the traefik namespace ( kubernetes-traefik is applied before prometheus )
+- name: "kubernetes prometheus traefik podmonitor"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_prometheus }}"
+    namespace: "traefik"
+    wait: true
+    definition: "{{ lookup('template', '04-prometheus-traefik-podmonitor.j2.yml')  }}"
