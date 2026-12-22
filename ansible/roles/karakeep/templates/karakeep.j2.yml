@@ -61,6 +61,8 @@ metadata:
   name: meilisearch
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: meilisearch
@@ -71,10 +73,14 @@ spec:
     spec:
       containers:
         - name: meilisearch
-          image: getmeili/meilisearch:v1.11.1
+          # pinned ( 2026-12-22 )
+          image: getmeili/meilisearch:v1.60.2
           env:
             - name: MEILI_NO_ANALYTICS
               value: "true"
+            # fresh index: the old data.ms ( 1.11.1 ) is left as the rollback
+            - name: MEILI_DB_PATH
+              value: /meili_data/data.ms.v1.60
           # used to be stored as secrets
             - name: NEXTAUTH_SECRET
               value: "aO0vgYF7WIdOec05KKGBc4anU68c3XTnm+KACs586InKyJ+B"
