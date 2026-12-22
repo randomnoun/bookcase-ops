@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tools for running and comparing the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, strata ) in this repo.
+"""Tools for running and comparing the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, strata ) in this repo.
 
     python bin/llm.py --help
     python bin/llm.py speed langfuse --help
@@ -106,7 +106,7 @@ CLUSTER = "bnekub03"
 @click.option("--cluster", default=CLUSTER, show_default=True, envvar="LLM_CLUSTER",
               help="Which cluster's vars files ( ansible/vars/*/<cluster>-models.vars.yml ) and vault paths to use.")
 def cli(cluster):
-    """Run and compare the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, strata ) in this repo."""
+    """Run and compare the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, strata ) in this repo."""
     global CLUSTER
     CLUSTER = cluster
 
@@ -792,6 +792,64 @@ def sglang_metrics(file):
         click.echo(f"speculation: {t['spec_num_steps']:.0f} steps, {t.get('spec_num_draft_tokens', 0):.0f} draft tokens")
 
 
+@metric_group.command("vllm")
+@click.option("--sample", type=float, default=0, metavar="SECONDS",
+              help="Read /metrics again after SECONDS and report the rate over that window ( start a long request first ).")
+@FILE_OPT
+def vllm_metrics(sample, file):
+    """Token counts, latency averages, cache hit rate and draft acceptance from vllm's /metrics.
+
+    The counters are cumulative since the pod started, so restart it ( or note the numbers before and after a test ) to
+    measure one run. Draft acceptance appears when speculative decoding is on ( MTP or DFlash ); per-position figures show how
+    far into a draft the model keeps agreeing. Reads /metrics through a kubectl port-forward.
+
+    vllm has no live tok/s gauge. The "per request" speed is 1 / the mean time per output token ( the time after the first
+    token, averaged over every request since the pod started ), so it mixes all of them. For a real speed, use --sample while
+    one long generation is running: it reports generated tokens per second over the window, and draft acceptance within it.
+    """
+    if sample and file:
+        raise click.ClickException("--sample reads the live server twice, so it can't be used with --file")
+    v, by_pos = parse_prefixed(cluster_or_file(file, lambda: engine_api("vllm", "GET", "/metrics")), "vllm:")
+    prompt, gen = v.get("prompt_tokens_total", 0), v.get("generation_tokens_total", 0)
+    if not (prompt or gen):
+        raise click.ClickException("no vllm token counters found ( has it served a request yet? )")
+    click.echo(f"tokens: {prompt:,.0f} prompt   {gen:,.0f} generated")
+    if "num_requests_running" in v:
+        usage = f"   KV cache {v['kv_cache_usage_perc']:.1%} used" if "kv_cache_usage_perc" in v else ""
+        click.echo(f"requests running: {v['num_requests_running']:.0f}{usage}")
+    for label, name in (("time to first token", "time_to_first_token_seconds"), ("request latency", "e2e_request_latency_seconds"),
+                        ("time per output token", "request_time_per_output_token_seconds")):
+        count = v.get(f"{name}_count", 0)
+        if count:
+            mean = v.get(f"{name}_sum", 0) / count
+            extra = f"   ( ~{1 / mean:.0f} tok/s per request after the first token )" if name.startswith("request_time_per") and mean else ""
+            click.echo(f"mean {label}: {mean * 1000:.1f} ms over {count:,.0f} requests{extra}" if name.startswith("request_time_per")
+                       else f"mean {label}: {mean:.3f}s over {count:,.0f} requests")
+    queries, hits = v.get("prefix_cache_queries_total", 0), v.get("prefix_cache_hits_total", 0)
+    if queries:
+        click.echo(f"prefix cache: {hits:,.0f} of {queries:,.0f} prompt tokens hit ( {hits / queries:.1%} )")
+    drafts = v.get("spec_decode_num_drafts_total", 0)
+    drafted, accepted = v.get("spec_decode_num_draft_tokens_total", 0), v.get("spec_decode_num_accepted_tokens_total", 0)
+    if drafts and drafted:
+        click.echo(f"speculation: {drafts:,.0f} drafts   {drafted:,.0f} draft tokens   {accepted:,.0f} accepted ( {accepted / drafted:.1%} )")
+        click.echo(f"tokens per forward pass: {1 + accepted / drafts:.2f}   ( 1 + accepted / drafts )")
+        pos = by_pos.get("spec_decode_num_accepted_tokens_per_pos_total")
+        if pos:
+            click.echo("accepted by draft position: " + "   ".join(f"{p + 1}: {pos[p] / drafts:.1%}" for p in sorted(pos)))
+    else:
+        click.echo("no speculative-decoding counters found ( is --speculative-config set? )")
+    if sample:
+        click.echo(f"\nsampling for {sample:g}s ( run a long generation now )...")
+        time.sleep(sample)
+        w, _ = parse_prefixed(engine_api("vllm", "GET", "/metrics"), "vllm:")
+        delta = lambda name: w.get(name, 0) - v.get(name, 0)
+        click.echo(f"over {sample:g}s: {delta('generation_tokens_total') / sample:.1f} generated tok/s   "
+                   f"{delta('prompt_tokens_total') / sample:.1f} prompt tok/s   ( averaged over the whole window, idle time included )")
+        d_drafts, d_drafted, d_acc = delta("spec_decode_num_drafts_total"), delta("spec_decode_num_draft_tokens_total"), delta("spec_decode_num_accepted_tokens_total")
+        if d_drafts and d_drafted:
+            click.echo(f"in the window: {d_acc / d_drafted:.1%} of draft tokens accepted, {1 + d_acc / d_drafts:.2f} tokens per forward pass")
+
+
 STRATA_DONE_RE = re.compile(
     r"strata serve: prompt ([\d,]+) tokens = ([\d,]+) reused \+ ([\d,]+) read in ([\d,]+) ms \(([\d.,]+) tok/s\), "
     r"([\d,]+) generated in ([\d,]+) ms \(([\d.,]+) tok/s\), drafts accepted ([\d,]+) of ([\d,]+)")
@@ -900,11 +958,12 @@ ENGINES = {"ollama": {"ns": "dev-ollama", "port": 11434},
            "ninfer": {"ns": "dev-ninfer", "port": 8080},
            "mistralrs": {"ns": "dev-mistralrs", "port": 1234},
            "sglang": {"ns": "dev-sglang", "port": 30000},
+           "vllm": {"ns": "dev-vllm", "port": 8000},
            "strata": {"ns": "dev-strata", "port": 8080}}
 # the engines with a model registry ( ansible/vars/<engine>/<cluster>-models.vars.yml ); ollama manages its own
-CATALOGUED = ("sonar", "tabbyapi", "ninfer", "mistralrs", "sglang", "strata")
+CATALOGUED = ("sonar", "tabbyapi", "ninfer", "mistralrs", "sglang", "vllm", "strata")
 # the engines that serve one model per process, with no key, and list it at /v1/models
-SINGLE_MODEL = ("sonar", "mistralrs", "sglang")
+SINGLE_MODEL = ("sonar", "mistralrs", "sglang", "vllm")
 # the model_info key on the litellm models this script creates ( holding {"engine", "ansible-model"} ), so
 # `model sync` never touches ones made in the UI
 TAG = "bookcase-ops"
@@ -1020,7 +1079,7 @@ def strata_headers():
 
 
 def engine_api_key(engine):
-    """The key litellm sends to the engine ( sonar, mistralrs and sglang have none, but litellm wants a non-empty string )."""
+    """The key litellm sends to the engine ( sonar, mistralrs, sglang and vllm have none, but litellm wants a non-empty string )."""
     if engine == "tabbyapi":
         return tabbyapi_key("api_key")
     if engine == "ninfer":
@@ -1208,7 +1267,8 @@ def desired_models():
         if not lit:
             continue
         upstream = entry["folder"] if engine == "tabbyapi" else lit.get(
-            "upstream", {"sonar": "local-sonar", "sglang": "local-sglang", "mistralrs": entry.get("model")}.get(engine, engine))
+            "upstream", {"sonar": "local-sonar", "sglang": "local-sglang", "vllm": "local-vllm",
+                         "mistralrs": entry.get("model")}.get(engine, engine))
         out[engine] = {
             "model_name": lit["public_name"],
             "litellm_params": {"model": f"openai/{upstream}", "api_base": f"{service_url(engine)}/v1",
@@ -1468,7 +1528,7 @@ def engine_list(times):
 def engine_set(engine, timeout, dry_run):
     """Give the GPUs to ENGINE: scale the others to 0, wait for their pods to go, scale ENGINE to 1, wait for the rollout.
 
-    ollama, sonar, tabbyapi, mistralrs, sglang and strata each request both GPUs, and a GPU stays held until the old pod has
+    ollama, sonar, tabbyapi, mistralrs, sglang, vllm and strata each request both GPUs, and a GPU stays held until the old pod has
     finished terminating, so the others have to be gone before the new pod can schedule. ninfer asks for one GPU, but
     the others are scaled down for it too: it's only run on its own, and a second engine would cut into its memory.
     """
@@ -1531,6 +1591,9 @@ def model_list(engine):
             detail = f"{e['model']}  quant {e.get('quant', '-')}  ctx {e.get('max_model_len', '-')}"
         elif engine == "sglang":
             detail = f"{e['model']}@{e.get('revision', '-')}  ctx {e.get('context_length', '-')}"
+        elif engine == "vllm":
+            patches = e.get("patches") or []
+            detail = f"{e['model']}  ctx {e.get('context_length', '-')}" + (f"  patches {','.join(patches)}" if patches else "")
         elif engine == "ninfer":
             detail = f"{e['profile']}  {e.get('spec', 'default spec')}  ctx {e.get('context', 'fit to free memory')}"
         elif engine == "strata":
@@ -1594,7 +1657,7 @@ def model_load(name, engine, no_apply, no_sync, dry_run):
 def model_unload(engine):
     """Unload the current model from VRAM. Not persistent: tabbyapi loads its active model again when its pod restarts."""
     engine = current_engine(engine)
-    if engine in ("sonar", "ninfer", "mistralrs", "sglang", "strata"):
+    if engine in ("sonar", "ninfer", "mistralrs", "sglang", "vllm", "strata"):
         raise click.ClickException(f"{engine} serves one model per process and can't unload it: use `engine set` to scale it down")
     if engine == "tabbyapi":
         engine_api("tabbyapi", "POST", "/v1/model/unload", tabbyapi_headers(admin=True), {})

@@ -1,0 +1,86 @@
+# The models vllm can serve, and which one it does serve.
+#
+# Plain YAML only ( no jinja ): bin/llm.py reads this file directly. The vllm role copies the active entry
+# onto the flat vllm_* variables ( vllm_model, vllm_extra_args ... ), so anything an entry leaves out falls back
+# to the role defaults / bnekub03.vars.yml.
+#
+# Switch with `python bin/llm.py model load NAME`, which rewrites vllm_active_model below, re-runs the role and
+# updates the litellm entry. Or edit it by hand and re-run the role.
+
+vllm_active_model: "qwen4-35b-a3b-w4a16-dflash2"
+
+vllm_models:
+
+  # Qwen4-35B-A3B ( vision and text, 35B total / ~3B active, Gated DeltaNet + sparse attention ) on both 3090s, from
+  # https://github.com/tonyd2wild/Qwen4-35B-A3B-RTX3090 ( an unofficial community recipe; its figures are the author's own, on
+  # their hardware, and not independently checked ). Two things make it different from the other engines' models:
+  #
+  #   - Qwen4 isn't in a vllm release yet, so the image is the build the recipe was made against, by digest ( tag vllm/vllm-openai:qwen4 ).
+  #   - It serves with RadixArk's DFlash2 draft model ( speculative decoding, 7 draft tokens a step ) instead of the model's own
+  #     MTP head, and that needs the `qwen4-dflash2-taps` patch to two of vllm's files: see vllm_patch_library in the role.
+  #     The patch only applies to that exact digest ( --fuzz=0 ), so the image and the patch have to change together.
+  #
+  # The recipe's best speeds ( ~350-430 tok/s single-stream on code, ~190-200 on prose ) are with a "W8-Dense" copy of this checkpoint,
+  # made from it by its quant/quantize_dense_w8a16.py ( ~70s on CPU, +9.5GB ). That isn't done here: this serves the checkpoint
+  # as published, which the recipe's launch script also accepts, and is somewhat slower.
+  #
+  # To run the same model with no patch at all, on the model's own MTP head: remove `patches`, the dflash2 download, and replace the
+  # --speculative-config below with  {"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}
+  qwen4-35b-a3b-w4a16-dflash2:
+    image: "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286"
+
+    # The base weights have to be a plain directory ( --engram-config.disk_offload reads the 20.5GB n-gram table from files at
+    # run time ), and the drafter's path has to contain "dflash" ( vllm picks the DFlash speculator by name ), so both are fetched
+    # by the init container into the PVC ( /root/.cache/models ) rather than left to vllm.
+    downloads:
+      - { repo_id: "Tech2wild/Qwen4-35B-A3B-W4A16-FP8PLE", dir: "Qwen4-35B-A3B-W4A16-FP8PLE" }
+      # ~0.75GB. The model card lists no license.
+      - { repo_id: "RadixArk/Qwen4-35B-A3B-Dflash2", dir: "qwen4-dflash2" }
+    model: "/root/.cache/models/Qwen4-35B-A3B-W4A16-FP8PLE"
+
+    patches:
+      - "qwen4-dflash2-taps"
+
+    # 262144 is the model's default maximum. With the default BF16 KV cache the recipe reports a pool of ~520,000 tokens ( 1.99x this ).
+    # Keep the litellm "num_ctx" equal to it.
+    context_length: "262144"
+
+    # the recipe's own values ( vllm's default of 0.90 leaves it short of KV cache )
+    gpu_memory_utilization: "0.94"
+    # without this vllm caps a step at 2048 tokens when drafting
+    max_num_batched_tokens: 4096
+
+    env:
+      VLLM_USE_RUST_FRONTEND: "1"
+
+    extra_args:
+      - "--trust-remote-code"
+      # reads the n-gram table from disk instead of holding it in VRAM
+      - "--engram-config.disk_offload"
+      - "true"
+      - '--limit-mm-per-prompt={"image":4,"video":0}'
+      # tool calls and thinking through litellm. Thinking is on by default; a request can send "reasoning_effort": "none" to skip it.
+      # Unlike the sglang models there is no server-wide cap on thinking tokens here.
+      - "--enable-auto-tool-choice"
+      - "--tool-call-parser=qwen4"
+      - "--reasoning-parser=qwen4"
+      # DFlash2: 7 draft tokens a step ( the drafter's block of 8: 1 anchor + 7 ). The recipe tested 5 for speed only.
+      - '--speculative-config={"method":"dflash","model":"/root/.cache/models/qwen4-dflash2","num_speculative_tokens":7}'
+      # FP8 KV cache ( ~1.8x the pool, 1-2% slower at one stream ) needs these two instead, with context_length up to 491520:
+      #   - "--kv-cache-dtype=fp8"
+      #   - "--block-size=2304"
+      # and the speculative-config gets  ,"kv_cache_dtype":"bfloat16"  ( the drafter's own KV stays BF16 ). 2304 = 12 x 192: the
+      # model's sparse-attention ring holds 12 slots at 7 draft tokens, and the attention block size must be a multiple of it.
+      # The recipe also sets max_num_seqs 8 and gpu_memory_utilization 0.97 with FP8 KV.
+
+    # The litellm model that `llm.py model sync` creates for this entry.
+    litellm:
+      public_name: "vllm-qwen4:35b-a3b-w4a16-dflash2"
+      # what vllm serves the model under: must equal vllm_served_model_name
+      upstream: "local-vllm"
+      # litellm_params, merged over model / api_base / api_key:
+      #
+      #   num_ctx: only used so pi / opencode learn the context window. Run `pi-sync-models` after changing it
+      #       ( and restart opencode ). vllm itself ignores it.
+      params:
+        num_ctx: 262144

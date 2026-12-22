@@ -296,11 +296,12 @@ echo -n "super-secret-secret-key" | vault kv put -mount=secret "k8s/bnekub03/sec
 echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-sonar/sonar" hf_token=-
 ```
 
-**mistralrs** and **sglang** read a HuggingFace token the same way ( the playbook fails if the secret is missing, even though public repos don't need it ):
+**mistralrs**, **sglang** and **vllm** read a HuggingFace token the same way ( the playbook fails if the secret is missing, even though public repos don't need it ):
 
 ```
 echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-mistralrs/mistralrs" hf_token=-
 echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-sglang/sglang" hf_token=-
+echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-vllm/vllm" hf_token=-
 ```
 
 **strata** requires an api_key ( for litellm, and for prometheus scraping /metrics; 16 characters or more ). It has no HuggingFace token:

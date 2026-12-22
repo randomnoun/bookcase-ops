@@ -1,0 +1,18 @@
+kube_context_vllm: "bnekub03"
+kube_storageclass_vllm: "bnenod05-local-path"
+
+# nominal, see the role defaults: bnenod05-local-path doesn't enforce it. The qwen4 model is ~46GB, plus the drafter and the caches.
+vllm_volume_size_gb: 300
+
+# Not yet run on this node. Individual models set their own `image` in bnekub03-models.vars.yml ( the qwen4 patch needs one exact
+# build ), so this is only for models that don't. 'latest' moves with every release: pin a tag or digest once you have one that works.
+vllm_image: "vllm/vllm-openai:latest"
+
+# Not needed for the models in the registry ( they are public ), but an authenticated download avoids HuggingFace's anonymous
+# rate limits. From vault: secret/k8s/bnekub03/secret/dev-vllm/vllm, field hf_token. Set it to "" to download anonymously.
+vllm_hf_token: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/k8s/bnekub03/secret/dev-vllm/vllm:hf_token')}}"
+
+vllm_served_model_name: "local-vllm"
+
+# One model per deployment. Which model, its flags and its litellm settings are in bnekub03-models.vars.yml
+# ( listed after this file in k8s_llm_bnekub03.yml ); `python bin/llm.py model load NAME` switches it.

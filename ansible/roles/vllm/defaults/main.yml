@@ -1,0 +1,114 @@
+kube_context_vllm: ""
+kube_namespace_vllm: "dev-vllm"
+kube_storageclass_vllm: ""
+
+# Replica count the FIRST time the deployment is created. 0 because ollama, sonar, tabbyapi, mistralrs, sglang, strata and vllm
+# each want every GPU on the node, so only one can run at a time: start the one you want with
+# `python bin/llm.py engine set vllm`. After the first run the role keeps whatever the deployment is currently
+# scaled to, so re-running it doesn't undo that.
+vllm_initial_replicas: 0
+
+# Nominal: bnenod05-local-path neither enforces this size nor allows expansion, so changing it on an existing PVC fails the apply.
+# Holds the HuggingFace cache, any `downloads` below, and vllm's JIT / triton caches.
+vllm_volume_size_gb: 300
+
+# The official image from Docker Hub. 'latest' moves with every release: IfNotPresent below stops a pod restart pulling a
+# new one, but a fresh node will. A registry entry can set its own `image`, which it must if it uses `patches`: a patch is
+# written against one build of vllm and is applied with --fuzz=0, so it fails on any other.
+vllm_image: "vllm/vllm-openai:latest"
+
+# vllm_models is a registry of models, keyed by name, and vllm_active_model is the one deployed. They live in
+# vars/vllm/<cluster>-models.vars.yml, which bin/llm.py reads and edits ( `llm.py model load NAME` ). The role copies
+# the active entry onto vllm_model, vllm_image, vllm_model_revision, vllm_context_length, vllm_gpu_memory_utilization,
+# vllm_max_num_seqs, vllm_max_num_batched_tokens, vllm_env, vllm_downloads, vllm_patches and vllm_extra_args below ( an entry
+# only needs the keys it changes ). With no active model, those can still be set directly.
+vllm_active_model: ""
+vllm_models: {}
+
+# A HuggingFace repo id ( vllm downloads it into the HF cache on the PVC ), or a path under /root/.cache ( the PVC mount ):
+# a model you've copied in yourself, or one a `downloads` item below put there.
+# Empty = the role deploys nothing.
+vllm_model: ""
+
+# the name vllm serves the model under ( --served-model-name ); the litellm entry's "upstream" has to match
+vllm_served_model_name: "local-vllm"
+
+# HF branch, tag or commit. Empty = the default branch.
+vllm_model_revision: ""
+
+# --max-model-len. Empty = the model's own maximum.
+vllm_context_length: ""
+
+# --gpu-memory-utilization: the share of each GPU's memory vllm may use for weights, activations and the KV cache.
+vllm_gpu_memory_utilization: "0.90"
+
+# --max-num-seqs and --max-num-batched-tokens. Empty = vllm's defaults.
+vllm_max_num_seqs: ""
+vllm_max_num_batched_tokens: ""
+
+# optional HuggingFace token, for gated repos. Empty = none.
+vllm_hf_token: ""
+
+# any further `vllm serve` flags, one list item each ( a flag and its value can be one item with an =, or two items ), e.g.
+#   - "--kv-cache-dtype=fp8"
+#   - "--tool-call-parser=hermes"
+vllm_extra_args: []
+
+# extra environment variables for the vllm container, as a map of name: value
+vllm_env: {}
+
+# HuggingFace repos to fetch into /root/.cache/models/<dir> on the PVC before vllm starts, by an init container
+# ( huggingface_hub's snapshot_download, so a repo that's already there is only checked, not downloaded again ). Use it for
+# what vllm can't fetch for itself: a model it must open as a plain directory, or a draft model whose path has to contain a
+# particular word. Point vllm_model or an --speculative-config at /root/.cache/models/<dir>.
+#   - { repo_id: "org/name", dir: "name", revision: "optional branch, tag or commit" }
+vllm_downloads: []
+
+# Patches to apply to the vllm inside the image, by name from vllm_patch_library below, in order.
+#
+# The image itself is never changed: an init container copies the files each patch touches out of the stock image, applies the
+# patch to the copies with `patch -p1 --fuzz=0`, and the vllm container copies the results over the stock files in its own
+# ( throwaway ) filesystem just before it starts. A patch that doesn't apply cleanly stops the pod at the init container, with
+# the reason in `kubectl logs deploy/vllm -c prepare`. The init container needs the `patch` command: if the image lacks it,
+# it tries `apt-get install patch`, which needs outbound network.
+vllm_patches: []
+
+# The patches this role carries, in files/patches/. A patch is an ordinary unified diff, with paths relative to the directory
+# that CONTAINS the vllm package ( it is applied with -p1 ), so `a/vllm/model_executor/models/config.py` is
+# <site-packages>/vllm/model_executor/models/config.py. The init container reads the files to copy from its +++ lines.
+#   file:   the diff, under files/patches/
+#   sha256: of the diff, checked when the role runs, so an edit or a line-ending change is caught here and not at --fuzz=0
+#   image:  ( optional ) the image digest it was written for; the role warns when vllm_image doesn't contain it
+vllm_patch_library:
+  # https://github.com/tonyd2wild/Qwen4-35B-A3B-RTX3090 , patches/qwen4_dflash2_taps.diff ( Apache-2.0, like vllm ):
+  # adds the aux hidden-state taps that RadixArk's DFlash2 draft model reads from the Qwen4 target, and "dflash" to the
+  # speculative methods Qwen4Exp accepts. Needed only for `--speculative-config {"method":"dflash", ...}`.
+  qwen4-dflash2-taps:
+    file: "qwen4_dflash2_taps.diff"
+    sha256: "19b984f478dd3edba251b5b56a2e0f4b17149bab22098d6be51c53e91918b926"
+    image: "sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286"
+
+# --tensor-parallel-size: shards the model across this many GPUs; normally equal to vllm_gpu_count
+vllm_tensor_parallel_size: 2
+
+vllm_gpu_node_selector_key: "gpu-vendor"
+vllm_gpu_node_selector_value: "nvidia"
+# NB: ollama, sonar, tabbyapi, mistralrs, sglang and strata also request both GPUs, so only one of them can run at a time.
+vllm_gpu_count: 2
+# must match the RuntimeClass name registered by the nvidia-device-plugin role
+vllm_gpu_runtime_class_name: "nvidia"
+
+vllm_cpu_request: "4"
+vllm_cpu_limit: "8"
+vllm_memory_request: "16Gi"
+# a model with a disk-offloaded table ( see the qwen4 entry ) reads it through the page cache, which counts against this
+vllm_memory_limit: "64Gi"
+
+# vllm's workers talk through /dev/shm ( the docker command line uses --ipc=host ); docker's 64Mi default is far too small.
+# Only consumes memory for what's actually written.
+vllm_shm_size: "16Gi"
+
+# false = keep GPU-to-GPU traffic off NVLink: sets NCCL_P2P_DISABLE=1 and NCCL_CUMEM_ENABLE=0 and adds --disable-custom-all-reduce.
+# true = NCCL_P2P_LEVEL=NVL, so NCCL and vllm's custom all-reduce use the NVLink bridge. Both are what the qwen4 recipe's launch
+# script sets. Override per run with -e vllm_nvlink=false.
+vllm_nvlink: true

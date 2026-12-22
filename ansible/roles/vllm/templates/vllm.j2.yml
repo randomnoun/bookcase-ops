@@ -1,0 +1,275 @@
+# k8s yaml for the official vllm-openai image, see https://docs.vllm.ai/en/latest/deployment/docker.html
+{% set _vllm_prepare = (vllm_downloads | length > 0) or (vllm_patches | length > 0) %}
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-pvc
+spec:
+  storageClassName: "{{ kube_storageclass_vllm }}"
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "{{ vllm_volume_size_gb }}Gi"
+
+{% if _vllm_prepare %}
+---
+# What the init container runs: fetches vllm_downloads and applies vllm_patches. The diffs are binaryData ( base64 ) so
+# that not a byte of them changes on the way: they are applied with --fuzz=0.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vllm-prepare
+data:
+  fetch.py: |
+    import sys
+    from huggingface_hub import snapshot_download
+    # HF_TOKEN, if set, is read from the environment
+    repo, revision, dest = sys.argv[1], sys.argv[2] or None, sys.argv[3]
+    snapshot_download(repo_id=repo, revision=revision, local_dir=dest)
+  prepare.sh: |
+    set -eu
+    mkdir -p /root/.cache/models
+{% for d in vllm_downloads %}
+    echo "fetching {{ d.repo_id }} into /root/.cache/models/{{ d.dir }}"
+    if ! python3 /scripts/fetch.py {{ d.repo_id | quote }} {{ (d.revision | default('')) | quote }} {{ ('/root/.cache/models/' ~ d.dir) | quote }}; then
+      if [ -f {{ ('/root/.cache/models/' ~ d.dir ~ '/config.json') | quote }} ]; then
+        echo "WARN: could not fetch {{ d.repo_id }}, using the copy already on the PVC"
+      else
+        echo "ERROR: could not fetch {{ d.repo_id }} and there is no copy on the PVC"
+        exit 1
+      fi
+    fi
+{% endfor %}
+{% if vllm_patches | length > 0 %}
+    command -v patch >/dev/null 2>&1 || { echo "no patch command in this image: installing it"; apt-get update -qq && apt-get install -y -qq patch; }
+    # where the vllm package is, found without importing it ( no GPU or CUDA needed )
+    PARENT=$(python3 -c 'import importlib.util as u, os; print(os.path.dirname(list(u.find_spec("vllm").submodule_search_locations)[0]))')
+    echo "vllm package in the image: $PARENT/vllm"
+    rm -rf /patch/stock /patch/patched
+    mkdir -p /patch/stock /patch/patched
+    # the files the diffs change, from their +++ lines
+    : > /patch/files.txt
+{% for name in vllm_patches %}
+    sed -n 's#^+++ b/\([^[:space:]]*\).*#\1#p' /scripts/patch-{{ loop.index0 }}.diff >> /patch/files.txt
+{% endfor %}
+    sort -u -o /patch/files.txt /patch/files.txt
+    while read -r rel; do
+      mkdir -p "/patch/stock/$(dirname "$rel")"
+      cp "$PARENT/$rel" "/patch/stock/$rel"
+    done < /patch/files.txt
+    cp -R /patch/stock/. /patch/patched/
+{% for name in vllm_patches %}
+    echo "applying {{ name }}"
+    if ! patch -d /patch/patched -p1 --fuzz=0 --forward --batch --dry-run < /scripts/patch-{{ loop.index0 }}.diff >/dev/null; then
+      echo "ERROR: {{ name }} does not apply to this image's files ( {{ vllm_image }} ): use the image it was written for"
+      exit 1
+    fi
+    patch -d /patch/patched -p1 --fuzz=0 --forward --batch < /scripts/patch-{{ loop.index0 }}.diff
+{% endfor %}
+    find /patch/patched -name '*.orig' -delete
+    # syntax check, with the image's own python
+    cd /patch/patched
+    python3 -c 'import sys; [compile(open(f).read(), f, "exec") for f in sys.argv[1:]]; print("patched files compile")' $(cat /patch/files.txt)
+    echo "$PARENT" > /patch/vllm_parent.txt
+{% endif %}
+    echo "prepare done"
+{% if vllm_patches | length > 0 %}
+binaryData:
+{% for name in vllm_patches %}
+  patch-{{ loop.index0 }}.diff: {{ lookup('file', role_path ~ '/files/patches/' ~ vllm_patch_library[name].file, rstrip=False) | b64encode }}
+{% endfor %}
+{% endif %}
+{% endif %}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+spec:
+  replicas: {{ vllm_replicas }}
+  # with every GPU on the node requested, a RollingUpdate's new pod could never
+  # schedule while the old one still holds them (same reasoning as ollama)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm-web
+  template:
+    metadata:
+      labels:
+        app: vllm-web
+{% if _vllm_prepare %}
+      annotations:
+        # the pod restarts when a patch or a download list changes ( a ConfigMap change alone wouldn't restart it )
+        vllm-prepare-checksum: "{{ ((vllm_downloads | to_json) ~ (vllm_patches | to_json) ~ (vllm_patches | map('extract', vllm_patch_library, 'sha256') | list | to_json) ~ vllm_image) | hash('sha256') }}"
+{% endif %}
+    spec:
+      nodeSelector:
+        {{ vllm_gpu_node_selector_key }}: "{{ vllm_gpu_node_selector_value }}"
+      runtimeClassName: "{{ vllm_gpu_runtime_class_name }}"
+{% if _vllm_prepare %}
+      initContainers:
+        - name: prepare
+          image: "{{ vllm_image }}"
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/scripts/prepare.sh"]
+          env:
+            # keeps downloaded weights on the PVC
+            - name: HF_HOME
+              value: /root/.cache/huggingface
+{% if vllm_hf_token | length > 0 %}
+            - name: HF_TOKEN
+              value: "{{ vllm_hf_token }}"
+{% endif %}
+          volumeMounts:
+            - mountPath: /root/.cache
+              name: models
+            - mountPath: /scripts
+              name: prepare
+              readOnly: true
+            - mountPath: /patch
+              name: patch
+{% endif %}
+      containers:
+        - name: vllm
+          image: "{{ vllm_image }}"
+          imagePullPolicy: IfNotPresent
+          # a shell, so the patched files can be put over the stock ones first; the arguments below are $@ ( the `sh` is $0 ).
+          # The patched files go into this container's own writable layer: the image is not changed, and a restart starts clean.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+{% if vllm_patches | length > 0 %}
+              PARENT=$(cat /patch/vllm_parent.txt)
+              while read -r rel; do
+                cp -f "/patch/patched/$rel" "$PARENT/$rel"
+                echo "patched $PARENT/$rel"
+              done < /patch/files.txt
+{% endif %}
+              exec vllm serve "$@"
+            - sh
+          args:
+            - {{ vllm_model | to_json }}
+            - "--served-model-name={{ vllm_served_model_name }}"
+            - "--host=0.0.0.0"
+            - "--port=8000"
+            - "--tensor-parallel-size={{ vllm_tensor_parallel_size }}"
+            - "--gpu-memory-utilization={{ vllm_gpu_memory_utilization }}"
+{% if vllm_model_revision | length > 0 %}
+            - "--revision={{ vllm_model_revision }}"
+{% endif %}
+{% if vllm_context_length | string | length > 0 %}
+            - "--max-model-len={{ vllm_context_length }}"
+{% endif %}
+{% if vllm_max_num_seqs | string | length > 0 %}
+            - "--max-num-seqs={{ vllm_max_num_seqs }}"
+{% endif %}
+{% if vllm_max_num_batched_tokens | string | length > 0 %}
+            - "--max-num-batched-tokens={{ vllm_max_num_batched_tokens }}"
+{% endif %}
+{% if not (vllm_nvlink | bool) %}
+            - "--disable-custom-all-reduce"
+{% endif %}
+{% for arg in vllm_extra_args %}
+            - {{ arg | string | to_json }}
+{% endfor %}
+          ports:
+            - containerPort: 8000
+          env:
+            # keeps downloaded weights on the PVC
+            - name: HF_HOME
+              value: /root/.cache/huggingface
+{% if vllm_hf_token | length > 0 %}
+            - name: HF_TOKEN
+              value: "{{ vllm_hf_token }}"
+{% endif %}
+{% if vllm_nvlink | bool %}
+            - name: NCCL_P2P_LEVEL
+              value: "NVL"
+{% else %}
+            - name: NCCL_P2P_DISABLE
+              value: "1"
+            - name: NCCL_CUMEM_ENABLE
+              value: "0"
+{% endif %}
+{% for k, v in vllm_env.items() %}
+            - name: {{ k | to_json }}
+              value: {{ v | string | to_json }}
+{% endfor %}
+          # downloading ( the first time ) and loading a large model takes many minutes: 90 x 20s = 30 minutes before kubernetes gives up.
+          # /health returns 503 until the engine is up. timeoutSeconds is 5 because a busy server can take over the 1s default to answer.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "{{ vllm_cpu_limit }}"
+              memory: "{{ vllm_memory_limit }}"
+              nvidia.com/gpu: "{{ vllm_gpu_count }}"
+            requests:
+              cpu: "{{ vllm_cpu_request }}"
+              memory: "{{ vllm_memory_request }}"
+              nvidia.com/gpu: "{{ vllm_gpu_count }}"
+          volumeMounts:
+            - mountPath: /root/.cache
+              name: models
+            # triton's JIT cache, kept on the PVC so restarts are faster
+            - mountPath: /root/.triton
+              name: models
+              subPath: triton
+            - mountPath: /dev/shm
+              name: shm
+{% if vllm_patches | length > 0 %}
+            - mountPath: /patch
+              name: patch
+              readOnly: true
+{% endif %}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: vllm-pvc
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: "{{ vllm_shm_size }}"
+{% if _vllm_prepare %}
+        - name: prepare
+          configMap:
+            name: vllm-prepare
+        - name: patch
+          emptyDir: {}
+{% endif %}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  # the ServiceMonitor selects on this label
+  labels:
+    app: vllm-web
+spec:
+  selector:
+    app: vllm-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: 8000
+  type: LoadBalancer

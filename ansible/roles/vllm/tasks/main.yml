@@ -1,0 +1,95 @@
+- name: "vllm_active_model must be one of vllm_models"
+  assert:
+    that: vllm_active_model in vllm_models
+    fail_msg: "vllm_active_model '{{ vllm_active_model }}' is not in vllm_models ( {{ vllm_models.keys() | list }} )"
+  when: vllm_active_model | length > 0
+
+- name: "use the active vllm model"
+  set_fact:
+    vllm_model: "{{ _vllm_entry.model }}"
+    vllm_image: "{{ _vllm_entry.image | default(vllm_image) }}"
+    vllm_model_revision: "{{ _vllm_entry.revision | default(vllm_model_revision) }}"
+    vllm_context_length: "{{ _vllm_entry.context_length | default(vllm_context_length) }}"
+    vllm_gpu_memory_utilization: "{{ _vllm_entry.gpu_memory_utilization | default(vllm_gpu_memory_utilization) }}"
+    vllm_max_num_seqs: "{{ _vllm_entry.max_num_seqs | default(vllm_max_num_seqs) }}"
+    vllm_max_num_batched_tokens: "{{ _vllm_entry.max_num_batched_tokens | default(vllm_max_num_batched_tokens) }}"
+    vllm_env: "{{ _vllm_entry.env | default(vllm_env) }}"
+    vllm_downloads: "{{ _vllm_entry.downloads | default(vllm_downloads) }}"
+    vllm_patches: "{{ _vllm_entry.patches | default(vllm_patches) }}"
+    vllm_extra_args: "{{ _vllm_entry.extra_args | default(vllm_extra_args) }}"
+  vars:
+    _vllm_entry: "{{ vllm_models[vllm_active_model] }}"
+  when: vllm_active_model | length > 0
+
+- name: "vllm skipped, no vllm model is set"
+  debug:
+    msg: "set vllm_active_model in vars/vllm/<cluster>-models.vars.yml ( or vllm_model ) to deploy vllm"
+  when: vllm_model | length == 0
+
+- name: "every vllm patch must be in vllm_patch_library"
+  assert:
+    that: item in vllm_patch_library
+    fail_msg: "vllm patch '{{ item }}' is not in vllm_patch_library ( {{ vllm_patch_library.keys() | list }} )"
+  loop: "{{ vllm_patches }}"
+  when: vllm_model | length > 0
+
+# the diff is applied with --fuzz=0, so one changed byte ( an editor or git converting line endings ) would only show up as a
+# failed init container, after the image has been pulled. rstrip=False: the default strips the final newline, which is part of the file.
+- name: "vllm patch files must match their recorded sha256"
+  assert:
+    that: (lookup('file', role_path ~ '/files/patches/' ~ vllm_patch_library[item].file, rstrip=False) | hash('sha256')) == vllm_patch_library[item].sha256
+    fail_msg: "files/patches/{{ vllm_patch_library[item].file }} no longer has the sha256 recorded in vllm_patch_library: was it edited, or its line endings converted?"
+  loop: "{{ vllm_patches }}"
+  when: vllm_model | length > 0
+
+- name: "vllm patch written for a different image"
+  debug:
+    msg: "patch {{ item }} was written for image {{ vllm_patch_library[item].image }}, which is not in vllm_image ( {{ vllm_image }} ): it may not apply, and the init container will say so if not"
+  loop: "{{ vllm_patches }}"
+  when:
+    - vllm_model | length > 0
+    - vllm_patch_library[item].image | default('') | length > 0
+    - vllm_patch_library[item].image not in vllm_image
+
+- name: "kubernetes namespace vllm"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_vllm }}"
+    wait: true
+    definition: "{{ lookup('template', 'vllm-namespace.j2.yml')  }}"
+  when: vllm_model | length > 0
+
+- name: "look up current vllm replicas"
+  k8s_info:
+    context: "{{ kube_context_vllm }}"
+    api_version: apps/v1
+    kind: Deployment
+    name: vllm
+    namespace: "{{ kube_namespace_vllm }}"
+  register: _vllm_existing
+  when: vllm_model | length > 0
+
+- name: "work out vllm replicas"
+  set_fact:
+    vllm_replicas: "{{ _vllm_existing.resources[0].spec.replicas if (_vllm_existing.resources | length > 0) else vllm_initial_replicas }}"
+  when: vllm_model | length > 0
+
+- name: "kubernetes deployment vllm"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_vllm }}"
+    namespace: "{{ kube_namespace_vllm }}"
+    # nothing to wait for when scaled to 0
+    wait: "{{ vllm_replicas | int > 0 }}"
+    # the model is downloaded on first start, which can take far longer than the default 120s wait
+    wait_timeout: 1800
+    definition: "{{ lookup('template', 'vllm.j2.yml')  }}"
+  when: vllm_model | length > 0
+
+- name: "kubernetes servicemonitor vllm"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_vllm }}"
+    namespace: "{{ kube_namespace_vllm }}"
+    definition: "{{ lookup('template', 'vllm-servicemonitor.j2.yml')  }}"
+  when: vllm_model | length > 0

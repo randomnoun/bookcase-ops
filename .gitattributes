@@ -1,0 +1,2 @@
+# keep patch files byte-exact: patch --fuzz=0 fails if line endings are converted
+ansible/roles/vllm/files/patches/* -text

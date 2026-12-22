@@ -23,3 +23,5 @@ pi_max_tokens_rules:
   # which comes out of the same limit as the answer, as for ninfer.
   - { api_base_contains: "web.dev-mistralrs", max_tokens: 32768 }
   - { api_base_contains: "web.dev-sglang", max_tokens: 32768 }
+  # vllm has no thinking cap either ( the qwen4 entry thinks by default ), so the same 32768 as mistralrs
+  - { api_base_contains: "web.dev-vllm", max_tokens: 32768 }
