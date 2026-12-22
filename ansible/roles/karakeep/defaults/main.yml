@@ -8,7 +8,5 @@ karakeep_tls_secret_key: ""
 
 karakeep_volume_size_gb: 40
 
-karakeep_db_host: ""
-karakeep_db_schema: ""
-karakeep_db_username: ""
-karakeep_db_password: ""
+karakeep_nextauth_secret: ""
+karakeep_meili_master_key: ""

@@ -315,6 +315,13 @@ echo -n "$(openssl rand -hex 24)" | vault kv put -mount=secret "k8s/bnekub03/sec
 echo -n "$(openssl rand -hex 24)" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-searxng/searxng-secret-key" key=-
 ```
 
+**karakeep** needs a secret to sign its login sessions, and a master key for its meilisearch:
+
+```
+echo -n "$(openssl rand -base64 32)" | vault kv put   -mount=secret "k8s/bnekub03/secret/dev-karakeep/karakeep" nextauth_secret=-
+echo -n "$(openssl rand -hex 24)"    | vault kv patch -mount=secret "k8s/bnekub03/secret/dev-karakeep/karakeep" meili_master_key=-
+```
+
 **tabbyapi** requires an api_key ( for litellm ), and an admin_key ( for loading and downloading)
 
 ```

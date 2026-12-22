@@ -81,26 +81,11 @@ spec:
             # fresh index: the old data.ms ( 1.11.1 ) is left as the rollback
             - name: MEILI_DB_PATH
               value: /meili_data/data.ms.v1.60
-          # used to be stored as secrets
-            - name: NEXTAUTH_SECRET
-              value: "aO0vgYF7WIdOec05KKGBc4anU68c3XTnm+KACs586InKyJ+B"
             - name: MEILI_MASTER_KEY
-              value: "LNPqraizTtZYmb6BoNuUCGB6FydPOLfgUm5KDmGUR0VgMc/C"
-            - name: NEXT_PUBLIC_SECRET
-              value: "BvGvZ+XgkG1bimZVg+VtizT2ntYmwF/nBnLzLy8gzOY5xpQS"
-          # used to be stored as configMap
-            - name: NEXTAUTH_URL
-              value: http://localhost:3000
-            - name: KARAKEEP_VERSION
-              value: release
+              value: "{{ karakeep_meili_master_key }}"
           volumeMounts:
             - mountPath: /meili_data
               name: meilisearch
-          envFrom:
-            #- secretRef:
-            #    name: karakeep-secrets
-            #- configMapRef:
-            #    name: karakeep-configuration
       volumes:
         - name: meilisearch
           persistentVolumeClaim:
@@ -135,16 +120,10 @@ spec:
               value: http://chrome:9222
             - name: DATA_DIR
               value: /data
-            # Add OPENAI_API_KEY to the ConfigMap if necessary
-            # used to be stored as secrets
-            # used to be stored as secrets
             - name: NEXTAUTH_SECRET
-              value: "aO0vgYF7WIdOec05KKGBc4anU68c3XTnm+KACs586InKyJ+B"
+              value: "{{ karakeep_nextauth_secret }}"
             - name: MEILI_MASTER_KEY
-              value: "LNPqraizTtZYmb6BoNuUCGB6FydPOLfgUm5KDmGUR0VgMc/C"
-            - name: NEXT_PUBLIC_SECRET
-              value: "BvGvZ+XgkG1bimZVg+VtizT2ntYmwF/nBnLzLy8gzOY5xpQS"
-            # used to be stored as configMap
+              value: "{{ karakeep_meili_master_key }}"
             - name: NEXTAUTH_URL
               value: http://localhost:3000
             - name: KARAKEEP_VERSION

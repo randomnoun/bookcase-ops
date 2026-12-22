@@ -8,7 +8,5 @@ karakeep_tls_secret_key: "{{ lookup('hashi_vault', 'mount_point=secret secret=se
 
 karakeep_volume_size_gb: 10
 
-#karakeep_db_host: "bnesql02.dev.randomnoun"
-#karakeep_db_schema: "karakeep"
-#karakeep_db_username: "karakeep"
-#karakeep_db_password: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/db/bnesql02/karakeep:password')}}"
+karakeep_nextauth_secret: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/k8s/bnekub03/secret/dev-karakeep/karakeep:nextauth_secret')}}"
+karakeep_meili_master_key: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/k8s/bnekub03/secret/dev-karakeep/karakeep:meili_master_key')}}"
