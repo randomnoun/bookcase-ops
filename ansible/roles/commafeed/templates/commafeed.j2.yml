@@ -17,6 +17,8 @@ metadata:
   name: commafeed
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: commafeed
@@ -30,7 +32,8 @@ spec:
       dnsPolicy: Default
       containers:
         - name: commafeed
-          image: athou/commafeed:4.6.0
+          # pinned ( 2026-12-22 )
+          image: athou/commafeed:8.0.0-jvm
           resources:
             requests:
               memory: "2Gi"          
@@ -38,15 +41,11 @@ spec:
             limits:
               memory: "2Gi"
           env:
-            - name: CF_APP_PUBLICURL
-              value: https://{{ commafeed_ingress_host }}/
-            - name: CF_DATABASE_DRIVERCLASS
-              value: com.mysql.cj.jdbc.Driver
-            - name: CF_DATABASE_URL
+            - name: QUARKUS_DATASOURCE_MYSQL_JDBC_URL
               value: jdbc:mysql://{{ commafeed_db_host }}/{{ commafeed_db_schema }}?autoReconnect=true&failOverReadOnly=false&maxReconnects=20&rewriteBatchedStatements=true&timezone=UTC
-            - name: CF_DATABASE_USER
+            - name: QUARKUS_DATASOURCE_MYSQL_USERNAME
               value: "{{ commafeed_db_username }}"
-            - name: CF_DATABASE_PASSWORD
+            - name: QUARKUS_DATASOURCE_MYSQL_PASSWORD
               value: "{{ commafeed_db_password }}"
           ports:
             - name: http
