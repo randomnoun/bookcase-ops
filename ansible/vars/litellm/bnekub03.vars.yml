@@ -20,3 +20,6 @@ litellm_langfuse_secret_key: "{{ lookup('hashi_vault', 'mount_point=secret secre
 
 # send the prompts and responses to langfuse too, so messages show up in its Sessions and Tracing pages
 litellm_langfuse_capture_message_content: "span_only"
+
+# set this to false the first time you start litellm
+litellm_disable_env_credential_login: true

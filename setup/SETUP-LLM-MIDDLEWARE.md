@@ -74,6 +74,8 @@ Clickhouse system logs are configured to expire after 7 days
 
 ## litellm
 
+Set `litellm_disable_env_credential_login` to `false` the first time you start up litellm.
+
 So to get this running the first time ( and then again any time it upgrades ), you'll need to do a 'prisma' schema update, via:
 
 ```
@@ -95,8 +97,16 @@ command terminated with exit code 137
 
 Once it's running:
 
+* Login via the 'admin' username with the master key. You'll see a warning about logging in as the admin user ( "Environment-credential login is enabled")
 * Create a team ( 'randomnoun' )
-* Create a user
+* Create an admin user for yourself ( Internal Users ), and check that it can sign in
+* To remove the warning, set `litellm_disable_env_credential_login: true` in the litellm vars file, apply the litellm role, and restart the pod ( the config is only read at startup ):
+
+```
+kubectl -n dev-litellm rollout restart deploy/litellm
+```
+
+If you lock yourself out somehow, set it back to `false`, apply and restart. The master key still works against the API.
 
 If you're me, then setup some byzantine structure to be able to use the LLMs that are hidden behind your work VPN, 
 but that's not the sort of thing you're going to describe in a public-facing repository. 
