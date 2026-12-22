@@ -243,7 +243,7 @@ two agree to 0.7-4.6%; on a ~100-token reply with a 1.6 s prefill the engine say
 ### 7. ninfer ( DFlash2, one GPU )
 
 Measured 2026-11-07. This is not the same setup as the rows above: ninfer serves its own 4-5 bit mix of Qwen3.8-27B ( `WarlaxZ/Qwen3.8-27B-NInfer-3090`, 17.0 GiB loaded, against ~20GB for the EXL3 5.00bpw )
-on **one** 3090, not both. It ran the image from `docker/ninfer-3090` ( NInfer-3090 0.17.1; since replaced by ninfer-all, measured in sections 10 and 11 ) with run.sh's default profile: DFlash2 speculation with K=7 and a draft head, n-gram copy drafting, `rk4v4` KV cache, one lane.
+on **one** 3090, not both. It ran the image built from `docker/ninfer-3090` ( NInfer-3090 0.17.1; the folder has since been removed, and is in git history; replaced by ninfer-all, measured in sections 10 and 11 ) with run.sh's default profile: DFlash2 speculation with K=7 and a draft head, n-gram copy drafting, `rk4v4` KV cache, one lane.
 Startup: weights ready in 22.8 s, engine ready in 29.4 s. The log also says `context lowered to 236,544 tokens (asked for 262,144)`: only 6.30 GiB of the card was free beside the model.
 
 Results are engine-reported decode tok/sec from 44 tool-calling requests in one session ( the conversation grew from 2.2k to 73k tokens, `python bin/llm.py speed ninfer --since 6h --min-out 100` ).
