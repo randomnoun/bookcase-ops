@@ -30,8 +30,8 @@ data:
   start.sh: |
     #!/bin/sh
     set -e
-    # the image is bare alpine: add git (opencode uses it for projects/snapshots), jq and curl (for the model sync below)
-    apk add --no-cache git jq curl openssh-client > /dev/null
+    # the image is bare alpine: add git (opencode uses it for projects/snapshots), jq and curl (for the model sync below), ripgrep (dropped from the image in 2.x)
+    apk add --no-cache git jq curl openssh-client ripgrep > /dev/null
     # opencode's own state lives under /data/opencode (XDG_* env vars), not in $HOME,
     # so it doesn't clutter the project picker or get snapshotted as workspace changes
     mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" /data/workspace
@@ -145,6 +145,12 @@ spec:
                   name: opencode-secrets
                   key: LITELLM_API_KEY
             - name: OPENCODE_SERVER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-secrets
+                  key: OPENCODE_SERVER_PASSWORD
+            # 2.x reads this name for the same purpose
+            - name: OPENCODE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: opencode-secrets

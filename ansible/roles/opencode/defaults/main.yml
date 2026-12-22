@@ -8,7 +8,7 @@ opencode_tls_secret_key: ""
 
 # the project moved from github.com/sst/opencode to anomalyco/opencode; the
 # old ghcr.io/sst/opencode path is not pullable
-opencode_image: "ghcr.io/anomalyco/opencode:1.18.35"
+opencode_image: "ghcr.io/anomalyco/opencode:2.6.6"
 
 # holds /data/workspace (the repos opencode works on - clones, node_modules,
 # build output) as well as its sessions and auth. The storage class allows

@@ -83,6 +83,15 @@ Accessible at `https://opencode.dev.randomnoun`.
 
 Is backed by a PVC instead of a database. The API is protected by HTTP basic auth ( user `opencode`, password from vault ).
 
+The web UI doesn't take that password; each browser is paired once with a single-use link ( valid for 5 minutes ), which the server makes for you:
+
+```
+kubectl -n dev-opencode exec deploy/opencode -- sh -c 'echo "https://opencode.dev.randomnoun/auth/connect/$(curl -s -X POST -u "opencode:$OPENCODE_SERVER_PASSWORD" http://127.0.0.1:4096/api/pair | jq -r .code)"'
+```
+
+Open the link in the browser, or paste it into the "Connect to a server" box. A new browser or device needs its own link. 
+`opencode pair` in the pod doesn't work here ( it talks to a background service that isn't running ), and never use its `--remote` option, which exposes the server to the internet.
+
 opencode can't discover models, so the pod builds its model list from litellm's `/models` endpoint when it starts. 
 To pick up a model you've added to litellm since:
 
@@ -99,7 +108,7 @@ kubectl -n dev-opencode exec deploy/opencode -- git clone https://github.com/<yo
 
 The storage class allows volume expansion, so if that fills up, edit `opencode_volume_size_gb` and re-run the playbook.
 
-The image is `ghcr.io/anomalyco/opencode` and is bare alpine, so the pod installs git, jq and curl on startup.
+The image is `ghcr.io/anomalyco/opencode` and is bare alpine, so the pod installs git, jq, curl, ssh and ripgrep on startup.
 
 ## openhands
 
