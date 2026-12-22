@@ -20,6 +20,8 @@ metadata:
   name: litellm
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: litellm-web
@@ -36,7 +38,8 @@ spec:
           # pinned (was main-stable, a moving tag) 
           # a pod restart pulling a newer image than the DB schema causes "column does not exist" errors during startup.
           # Bump deliberately, and re-run the migration/push step when you do.
-          image: ghcr.io/berriai/litellm-database:v1.104.0
+          # the -database variant stops at v1.110.4
+          image: ghcr.io/berriai/litellm:v1.114.2
           imagePullPolicy: IfNotPresent
           args:
             - "--use_prisma_db_push"
