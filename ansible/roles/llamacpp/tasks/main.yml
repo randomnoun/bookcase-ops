@@ -1,0 +1,69 @@
+- name: "llamacpp_active_model must be one of llamacpp_models"
+  assert:
+    that: llamacpp_active_model in llamacpp_models
+    fail_msg: "llamacpp_active_model '{{ llamacpp_active_model }}' is not in llamacpp_models ( {{ llamacpp_models.keys() | list }} )"
+  when: llamacpp_active_model | length > 0
+
+- name: "use the active llamacpp model"
+  set_fact:
+    llamacpp_model: "{{ _llamacpp_entry.model }}"
+    llamacpp_image: "{{ _llamacpp_entry.image | default(llamacpp_image) }}"
+    llamacpp_mmproj: "{{ _llamacpp_entry.mmproj | default(llamacpp_mmproj) }}"
+    llamacpp_draft_model: "{{ _llamacpp_entry.draft_model | default(llamacpp_draft_model) }}"
+    llamacpp_context_length: "{{ _llamacpp_entry.context_length | default(llamacpp_context_length) }}"
+    llamacpp_parallel: "{{ _llamacpp_entry.parallel | default(llamacpp_parallel) }}"
+    llamacpp_gpu_count: "{{ _llamacpp_entry.gpu_count | default(llamacpp_gpu_count) }}"
+    llamacpp_downloads: "{{ _llamacpp_entry.downloads | default(llamacpp_downloads) }}"
+    llamacpp_env: "{{ _llamacpp_entry.env | default(llamacpp_env) }}"
+    llamacpp_extra_args: "{{ _llamacpp_entry.extra_args | default(llamacpp_extra_args) }}"
+  vars:
+    _llamacpp_entry: "{{ llamacpp_models[llamacpp_active_model] }}"
+  when: llamacpp_active_model | length > 0
+
+- name: "llamacpp skipped, no llamacpp model is set"
+  debug:
+    msg: "set llamacpp_active_model in vars/llamacpp/<cluster>-models.vars.yml ( or llamacpp_model ) to deploy llamacpp"
+  when: llamacpp_model | length == 0
+
+- name: "kubernetes namespace llamacpp"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_llamacpp }}"
+    wait: true
+    definition: "{{ lookup('template', 'llamacpp-namespace.j2.yml')  }}"
+  when: llamacpp_model | length > 0
+
+- name: "look up current llamacpp replicas"
+  k8s_info:
+    context: "{{ kube_context_llamacpp }}"
+    api_version: apps/v1
+    kind: Deployment
+    name: llamacpp
+    namespace: "{{ kube_namespace_llamacpp }}"
+  register: _llamacpp_existing
+  when: llamacpp_model | length > 0
+
+- name: "work out llamacpp replicas"
+  set_fact:
+    llamacpp_replicas: "{{ _llamacpp_existing.resources[0].spec.replicas if (_llamacpp_existing.resources | length > 0) else llamacpp_initial_replicas }}"
+  when: llamacpp_model | length > 0
+
+- name: "kubernetes deployment llamacpp"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_llamacpp }}"
+    namespace: "{{ kube_namespace_llamacpp }}"
+    # nothing to wait for when scaled to 0
+    wait: "{{ llamacpp_replicas | int > 0 }}"
+    # the model files are downloaded on first start, which can take far longer than the default 120s wait
+    wait_timeout: 1800
+    definition: "{{ lookup('template', 'llamacpp.j2.yml')  }}"
+  when: llamacpp_model | length > 0
+
+- name: "kubernetes servicemonitor llamacpp"
+  k8s:
+    state: "present"
+    context: "{{ kube_context_llamacpp }}"
+    namespace: "{{ kube_namespace_llamacpp }}"
+    definition: "{{ lookup('template', 'llamacpp-servicemonitor.j2.yml')  }}"
+  when: llamacpp_model | length > 0

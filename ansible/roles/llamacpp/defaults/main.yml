@@ -1,0 +1,82 @@
+kube_context_llamacpp: ""
+kube_namespace_llamacpp: "dev-llamacpp"
+kube_storageclass_llamacpp: ""
+
+# Replica count the FIRST time the deployment is created. 0 because ollama, sonar, tabbyapi, mistralrs, sglang, vllm, llamacpp
+# and strata each want every GPU on the node, so only one can run at a time: start the one you want with
+# `python bin/llm.py engine set llamacpp`. After the first run the role keeps whatever the deployment is currently
+# scaled to, so re-running it doesn't undo that.
+llamacpp_initial_replicas: 0
+
+# Nominal: bnenod05-local-path neither enforces this size nor allows expansion, so changing it on an existing PVC fails the apply.
+# Holds the GGUF files an init container downloads ( every model that has been active stays on it ).
+llamacpp_volume_size_gb: 200
+
+# llama.cpp's own image, from https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md. 'server-cuda' is built with CUDA 12.8
+# and 'server-cuda13' with CUDA 13.5, whose NVIDIA_REQUIRE_CUDA only lets a driver older than 595 start it for datacentre brands ( tesla,
+# quadro ... ): a GeForce card on driver 580 would be refused, so use the CUDA 12 one. The image's default CUDA architectures include
+# sm_86 ( the 3090s ). Pin a digest: the tags move with every master commit.
+llamacpp_image: "ghcr.io/ggml-org/llama.cpp:server-cuda"
+
+# llamacpp_models is a registry of models, keyed by name, and llamacpp_active_model is the one deployed. They live in
+# vars/llamacpp/<cluster>-models.vars.yml, which bin/llm.py reads and edits ( `llm.py model load NAME` ). The role copies
+# the active entry onto llamacpp_model, llamacpp_mmproj, llamacpp_draft_model, llamacpp_context_length, llamacpp_parallel,
+# llamacpp_gpu_count, llamacpp_downloads, llamacpp_env and llamacpp_extra_args below ( an entry only needs the keys it changes ).
+# With no active model, those can still be set directly.
+llamacpp_active_model: ""
+llamacpp_models: {}
+
+# GGUF files, as names under /root/.cache/models on the PVC ( where `downloads` puts them ). Empty model = the role deploys nothing.
+llamacpp_model: ""
+# the vision projector ( --mmproj ). Empty = no vision
+llamacpp_mmproj: ""
+# the speculative-decoding draft model ( --model-draft, fully on the GPU ). Empty = none. Which kind of drafting, and how many tokens,
+# are flags: --spec-type and --spec-draft-n-max in extra_args
+llamacpp_draft_model: ""
+
+# Files for an init container to download before llama-server starts, into /root/.cache/models/<basename of file>, with curl ( the
+# image has it ). A file that is already there is skipped, and a half-finished download resumes. A file is never checked once it exists.
+#   - { repo_id: "org/name", file: "path/in/the/repo.gguf", revision: "optional, default main" }
+llamacpp_downloads: []
+
+# the name llama-server serves the model under ( --alias ); the litellm entry's "upstream" has to match
+llamacpp_served_model_name: "local-llamacpp"
+
+# -c: the total KV cache, in tokens. Shared by the slots: with -np 2 and no --kv-unified each gets half
+llamacpp_context_length: "262144"
+
+# -np: concurrent requests. 1 is the setting glimmer-turbo needs for its fast path; the stock engine is happy with more
+llamacpp_parallel: 1
+
+# optional HuggingFace token for the downloads, for gated repos or to avoid the anonymous rate limits. Empty = none.
+llamacpp_hf_token: ""
+
+# --fit: whether llama-server may change unset arguments ( the context size, how many layers go to the GPU ) to fit the memory.
+# Off, so what is in the registry is what runs and a model that doesn't fit fails with a message rather than quietly getting a shorter context.
+llamacpp_fit: "off"
+
+# any further llama-server flags, one list item each ( a flag and its value are two items, or one with an = ), e.g.
+#   - "-ctk"
+#   - "q8_0"
+llamacpp_extra_args: []
+
+# extra environment variables for the llama-server container, as a map of name: value ( llama-server reads LLAMA_ARG_* too )
+llamacpp_env: {}
+
+# how the layers are split across the cards: 'layer' puts consecutive layers on each card ( a token crosses once, so NVLink hardly
+# matters ), 'row' splits each matrix, and 'tensor' is marked experimental by llama.cpp. Only used when llamacpp_gpu_count is above 1.
+llamacpp_split_mode: "layer"
+
+llamacpp_gpu_node_selector_key: "gpu-vendor"
+llamacpp_gpu_node_selector_value: "nvidia"
+# NB: ollama, sonar, tabbyapi, mistralrs, sglang, vllm and strata also request both GPUs, so only one of them can run at a time.
+# An entry can set gpu_count: 1 to use one card ( a model that fits one 24GB card leaves the other idle either way: nothing else shares the node's GPUs ).
+llamacpp_gpu_count: 2
+# must match the RuntimeClass name registered by the nvidia-device-plugin role
+llamacpp_gpu_runtime_class_name: "nvidia"
+
+llamacpp_cpu_request: "4"
+llamacpp_cpu_limit: "8"
+llamacpp_memory_request: "8Gi"
+# the GGUF files are memory-mapped, so the page cache holds them and counts here ( it is reclaimable, but give it room )
+llamacpp_memory_limit: "64Gi"

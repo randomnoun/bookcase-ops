@@ -304,6 +304,8 @@ echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secre
 echo -n "hf_put-the-token-here" | vault kv put -mount=secret "k8s/bnekub03/secret/dev-vllm/vllm" hf_token=-
 ```
 
+**llamacpp** reads vllm's token ( `dev-vllm/vllm`, above ), so there is nothing more to create.
+
 **strata** requires an api_key ( for litellm, and for prometheus scraping /metrics; 16 characters or more ). It has no HuggingFace token:
 
 ```

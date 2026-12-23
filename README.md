@@ -64,6 +64,7 @@ Okay so what you've got is:
       * [mistralrs](setup/SETUP-LLM-BE-MISTRALRS.md) - another one of those, written in Rust
       * [sglang](setup/SETUP-LLM-BE-SGLANG.md) - another one of those, from LMSYS
       * [vllm](setup/SETUP-LLM-BE-VLLM.md) - another one of those, with a patch mechanism for running Qwen4-35B-A3B
+      * [llamacpp](setup/SETUP-LLM-BE-LLAMACPP.md) - llama.cpp's own server, for comparing GGUF quants of Muse Glimmer
       * [strata](setup/SETUP-LLM-BE-STRATA.md) - another one of those, for running a 125B model out of system RAM
    * [SETUP-LLM-FRONTEND.md](setup/SETUP-LLM-FRONTEND.md) - some frontends
       * open-webui - a simple frontend to that ( connects to litellm )
@@ -113,7 +114,7 @@ Anyway once everything's running, you should be able to connect to the following
 * 2026-10: added bnellm01, proxmox, bnenod05, ollama, open-webui, pi, opencode, openhands, sonar, tabbyapi, langfuse
    * Have gone a bit LLM-mad, will probably remove some of those as I find out what works and what doesn't
 * 2026-11: added ninfer, llm.py, mistralrs, sglang, strata; moved ninfer from ninfer-3090 to ninfer-all
-* 2026-12: gitlab-runner + cache, replaced nginx with traefik, added vllm
+* 2026-12: gitlab-runner + cache, replaced nginx with traefik, added vllm, llamacpp
 
 ## License
 

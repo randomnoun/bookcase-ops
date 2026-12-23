@@ -1,0 +1,162 @@
+# The models llama.cpp can serve, and which one it does serve.
+#
+# Plain YAML only ( no jinja ): bin/llm.py reads this file directly. The llamacpp role copies the active entry
+# onto the flat llamacpp_* variables ( llamacpp_model, llamacpp_extra_args ... ), so anything an entry leaves out falls back
+# to the role defaults / bnekub03.vars.yml.
+#
+# Switch with `python bin/llm.py model load NAME`, which rewrites llamacpp_active_model below, re-runs the role and
+# updates the litellm entry. Or edit it by hand and re-run the role.
+
+llamacpp_active_model: "muse-glimmer-1.5-30b-ud-q4_k_xl"
+
+llamacpp_models:
+
+  # Meta's Muse Glimmer 1.5 30B ( dense, text + image + video in; 52 layers, 13 global attention and 39 sliding-window of 2048 ), from
+  # unsloth's GGUFs: https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF
+  #
+  # These two entries are for comparing the target quant, so everything else is the same in both: the same DFlash drafter ( the 1.88GB
+  # Q4_K_M one, which is the size of Meta's own INT4 drafter ), the same vision projector, a q8_0 KV cache, and Meta's sampling. The
+  # other drafters in the repo ( dflash/dflash-...-Q8_0.gguf 2.96GB, -BF16 5.56GB ) are an untried variable. Run them with
+  # `llm.py model load NAME`; they share one PVC, so a model that has been active before doesn't download again.
+  #
+  # How it differs from the tonyd2wild recipe ( github.com/tonyd2wild/Muse-Glimmer-1.5-30B-2x-RTX3090 ), which this is based on:
+  #   - the recipe's 4-bit KV for the global layers and f16 for the sliding-window ones needs llama.cpp PR #35154, still open, and not in this
+  #     image. Without it -ctk / -ctv apply to every layer, so this uses q8_0 for all of them ( the sliding-window layers are small ).
+  #   - one slot ( -np 1 ), not 8 sharing a 1M-token pool: that is also what glimmer-turbo needs, if it is tried later, so the numbers compare.
+  #   - the flag names are for the llama.cpp in the image ( --spec-type draft-dflash, --spec-draft-n-max, --model-draft ), checked against
+  #     its server README on 2026-12-23, but the server hasn't been run yet. `kubectl -n dev-llamacpp logs deploy/llamacpp` will say if one is wrong.
+  #
+  # Muse Glimmer reasons before every answer: reasoning_effort ( low, medium, high, xhigh; default xhigh ) sets how much and nothing turns it off, so
+  # a client needs a large max_tokens ( see the pi_max_tokens_rules ). To set a server-wide default instead of xhigh, add to extra_args:
+  #   - "--chat-template-kwargs"
+  #   - '{"reasoning_effort":"high"}'
+
+  # 8-bit weights: 29.6GB, so ~32 GiB of the 45.8 across both cards with the drafter and projector, leaving ~13 GiB for the KV cache and compute buffers.
+  # Decoding reads every weight for each verified block, one card after the other, so expect about half the speed of the 4-bit file.
+  muse-glimmer-1.5-30b-q8_0:
+    downloads:
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "Muse-Glimmer-1.5-30B-Q8_0.gguf" }
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf" }
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf" }
+    model: "Muse-Glimmer-1.5-30B-Q8_0.gguf"
+    mmproj: "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+    draft_model: "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+    # the model's own maximum is 1,048,576; 262144 matches the recipe's per-request cap
+    context_length: "262144"
+    parallel: 1
+    extra_args:
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
+      # DFlash drafting, up to 15 tokens a step ( Meta's value ). The server reports the type as draft-dflash2
+      - "--spec-type"
+      - "draft-dflash"
+      - "--spec-draft-n-max"
+      - "15"
+      - "--image-max-tokens"
+      - "4096"
+      # Meta's recommended sampling, as the server's defaults ( a client can override )
+      - "--temp"
+      - "1.0"
+      - "--top-p"
+      - "0.95"
+      - "--top-k"
+      - "64"
+
+    # The litellm model that `llm.py model sync` creates for this entry.
+    litellm:
+      public_name: "llamacpp-muse-glimmer:30b-q8_0"
+      # what llama-server serves the model under: must equal llamacpp_served_model_name
+      upstream: "local-llamacpp"
+      # litellm_params, merged over model / api_base / api_key:
+      #
+      #   num_ctx: only used so pi / opencode learn the context window. Run `pi-sync-models` after changing it
+      #       ( and restart opencode ). llama-server itself ignores it.
+      params:
+        num_ctx: 262144
+
+  # unsloth's dynamic 4-bit: 15.7GB. Fits one card, but still runs across two ( gpu_count 2, layer split ) so the only thing that differs from
+  # the Q8_0 entry is the quant. To try it on one card, as glimmer-turbo would, set gpu_count: 1 ( the other 3090 sits idle ).
+  # Its size is within 320 bytes of Meta's INT4-Q4_K file ( meta-models/Muse-Glimmer-1.5-30B-GGUF ), so it may hold the same tensors
+  # under different metadata; that hasn't been checked tensor by tensor.
+  muse-glimmer-1.5-30b-ud-q4_k_xl:
+    downloads:
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf" }
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf" }
+      - { repo_id: "unsloth/Muse-Glimmer-1.5-30B-GGUF", file: "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf" }
+    model: "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf"
+    mmproj: "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+    draft_model: "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+    context_length: "262144"
+    parallel: 1
+    extra_args:
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
+      - "--spec-type"
+      - "draft-dflash"
+      - "--spec-draft-n-max"
+      - "15"
+      - "--image-max-tokens"
+      - "4096"
+      - "--temp"
+      - "1.0"
+      - "--top-p"
+      - "0.95"
+      - "--top-k"
+      - "64"
+
+    litellm:
+      public_name: "llamacpp-muse-glimmer:30b-ud-q4_k_xl"
+      upstream: "local-llamacpp"
+      params:
+        num_ctx: 262144
+
+  # glimmer-turbo ( https://github.com/NevermindNilas/glimmer-turbo ): llama.cpp at one pinned commit with three patches, for ONE 24GB RTX 3090. It repacks Meta's INT4 weights
+  # to run on the GPU's INT4 tensor cores, and drafts a tree of continuations instead of a chain; its README claims 1.7-2.1 times stock llama.cpp. It needs:
+  #   - an image built from docker/glimmer-turbo/Dockerfile and pushed to nexus3 first ( setup/SETUP-LLM-BE-LLAMACPP.md, "glimmer-turbo" ). Until it is there, loading this entry
+  #     leaves the pod in ImagePullBackOff, and `llm.py model load muse-glimmer-1.5-30b-ud-q4_k_xl` puts the stock engine back.
+  #   - Meta's own INT4-Q4_K file and drafter ( not unsloth's: its fast path checks that every block of 256 weights shares one scale, and I haven't checked unsloth's file ),
+  #     at the HuggingFace revision its installer pins, so the files have the sha256 it expects ( below ). The role doesn't check hashes: see the doc for how.
+  #   - one slot ( -np 1: with two or more it falls back to plain drafting ) and the q8_0 KV cache its kernels are written for.
+  # It runs on one GPU: gpu_count 1 requests one card, and the other sits idle. Vision is left off: its README loads the projector on the CPU ( ~20 s an image ) and the
+  # role's mmproj flag would put it on the GPU. glimmer-turbo's own run.sh also sets --chat-template-kwargs current_date, so open chats aren't re-read after midnight: not done here.
+  muse-glimmer-1.5-30b-int4-glimmer-turbo:
+    image: "docker-combined.nexus3.dev.randomnoun/glimmer-turbo:e922afc-37769c2"
+    downloads:
+      - { repo_id: "meta-models/Muse-Glimmer-1.5-30B-GGUF", revision: "916bf4e6737f6e99751310a7d4c569f21da516aa", file: "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" }
+      - { repo_id: "meta-models/Muse-Glimmer-1.5-30B-GGUF", revision: "916bf4e6737f6e99751310a7d4c569f21da516aa", file: "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" }
+    # sha256 ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91 and f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2
+    model: "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+    draft_model: "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+    context_length: "262144"
+    parallel: 1
+    gpu_count: 1
+    # what its run.sh exports: draft trees of 16-32 tokens ( SPEC_TREE_N=0 would give plain chains back ), and the batch size it was tuned with
+    env:
+      SPEC_TREE_N: "32"
+      SPEC_TREE_GROW: "0.01,0.5,0.8,0.1"
+      LLAMA_ARG_BATCH: "1536"
+    extra_args:
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
+      - "--spec-type"
+      - "draft-dflash"
+      - "--spec-draft-n-max"
+      - "15"
+      - "--temp"
+      - "1.0"
+      - "--top-p"
+      - "0.95"
+      - "--top-k"
+      - "64"
+
+    litellm:
+      public_name: "llamacpp-muse-glimmer:30b-int4-glimmer-turbo"
+      upstream: "local-llamacpp"
+      params:
+        num_ctx: 262144

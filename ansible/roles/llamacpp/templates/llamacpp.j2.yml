@@ -1,0 +1,177 @@
+# k8s yaml for llama.cpp's own server image, see https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md
+{% set _models_dir = '/root/.cache/models' %}
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: llamacpp-pvc
+spec:
+  storageClassName: "{{ kube_storageclass_llamacpp }}"
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "{{ llamacpp_volume_size_gb }}Gi"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llamacpp
+spec:
+  replicas: {{ llamacpp_replicas }}
+  # with every GPU on the node requested, a RollingUpdate's new pod could never
+  # schedule while the old one still holds them (same reasoning as ollama)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: llamacpp-web
+  template:
+    metadata:
+      labels:
+        app: llamacpp-web
+    spec:
+      nodeSelector:
+        {{ llamacpp_gpu_node_selector_key }}: "{{ llamacpp_gpu_node_selector_value }}"
+      runtimeClassName: "{{ llamacpp_gpu_runtime_class_name }}"
+{% if llamacpp_downloads | length > 0 %}
+      initContainers:
+        # the image's own curl: nothing else to pull. A finished file is skipped, a half-finished one ( .part ) is resumed.
+        - name: fetch
+          image: "{{ llamacpp_image }}"
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              mkdir -p {{ _models_dir }}
+              fetch() {
+                dest="{{ _models_dir }}/$(basename "$2")"
+                if [ -f "$dest" ]; then echo "have $dest"; return 0; fi
+                url="https://huggingface.co/$1/resolve/$3/$2"
+                echo "fetching $url"
+                if [ -n "${HF_TOKEN:-}" ]; then
+                  curl -fL -C - --retry 10 --retry-delay 5 --retry-all-errors -H "Authorization: Bearer $HF_TOKEN" -o "$dest.part" "$url"
+                else
+                  curl -fL -C - --retry 10 --retry-delay 5 --retry-all-errors -o "$dest.part" "$url"
+                fi
+                mv "$dest.part" "$dest"
+              }
+{% for d in llamacpp_downloads %}
+              fetch {{ d.repo_id | quote }} {{ d.file | quote }} {{ (d.revision | default('main')) | quote }}
+{% endfor %}
+              ls -la {{ _models_dir }}
+              echo "fetch done"
+{% if llamacpp_hf_token | length > 0 %}
+          env:
+            - name: HF_TOKEN
+              value: "{{ llamacpp_hf_token }}"
+{% endif %}
+          volumeMounts:
+            - mountPath: /root/.cache
+              name: models
+{% endif %}
+      containers:
+        - name: llamacpp
+          image: "{{ llamacpp_image }}"
+          imagePullPolicy: IfNotPresent
+          # the image's entrypoint is /app/llama-server, so these are its arguments
+          args:
+            - "-m"
+            - "{{ _models_dir }}/{{ llamacpp_model }}"
+            - "--alias"
+            - "{{ llamacpp_served_model_name }}"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8080"
+            - "-ngl"
+            - "999"
+            - "-fa"
+            - "on"
+            - "-c"
+            - "{{ llamacpp_context_length }}"
+            - "-np"
+            - "{{ llamacpp_parallel }}"
+            - "--fit"
+            - "{{ llamacpp_fit }}"
+            - "--jinja"
+            - "--metrics"
+{% if llamacpp_gpu_count | int > 1 %}
+            - "--split-mode"
+            - "{{ llamacpp_split_mode }}"
+{% endif %}
+{% if llamacpp_mmproj | length > 0 %}
+            - "--mmproj"
+            - "{{ _models_dir }}/{{ llamacpp_mmproj }}"
+{% endif %}
+{% if llamacpp_draft_model | length > 0 %}
+            - "--model-draft"
+            - "{{ _models_dir }}/{{ llamacpp_draft_model }}"
+            - "-ngld"
+            - "999"
+{% endif %}
+{% for arg in llamacpp_extra_args %}
+            - {{ arg | string | to_json }}
+{% endfor %}
+          ports:
+            - containerPort: 8080
+{% if llamacpp_env | length > 0 %}
+          env:
+{% for k, v in llamacpp_env.items() %}
+            - name: {{ k | to_json }}
+              value: {{ v | string | to_json }}
+{% endfor %}
+{% endif %}
+          # loading ~30GB of weights from the PVC takes a few minutes; 90 x 20s = 30 minutes before kubernetes gives up.
+          # /health returns 503 until the model is loaded. timeoutSeconds is 5 because the server can be slow to answer while it is busy.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "{{ llamacpp_cpu_limit }}"
+              memory: "{{ llamacpp_memory_limit }}"
+              nvidia.com/gpu: "{{ llamacpp_gpu_count }}"
+            requests:
+              cpu: "{{ llamacpp_cpu_request }}"
+              memory: "{{ llamacpp_memory_request }}"
+              nvidia.com/gpu: "{{ llamacpp_gpu_count }}"
+          volumeMounts:
+            - mountPath: /root/.cache
+              name: models
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: llamacpp-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  # the ServiceMonitor selects on this label
+  labels:
+    app: llamacpp-web
+spec:
+  selector:
+    app: llamacpp-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
+  type: LoadBalancer

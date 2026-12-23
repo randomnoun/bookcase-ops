@@ -47,6 +47,12 @@ The backend engines run the models:
    * also has a model registry managed by llm.py
    * serves Qwen4-35B-A3B on both 3090s with DFlash2 speculative decoding ( the tonyd2wild recipe ); added 2026-12-22, about 212 tok/sec per request after the first token ( mean over its first 11 requests, not a controlled test; the Qwen4 model, not the 27B the others serve, so not comparable )
    * [SETUP-LLM-BE-VLLM.md](SETUP-LLM-BE-VLLM.md)
+* `llamacpp` ( GGUF )
+   * llama.cpp's own `llama-server`, with speculative decoding ( including DFlash drafters ), vision and a Prometheus `/metrics`. Official image, nothing to build
+   * developed by the llama.cpp project ( ggml-org )
+   * also has a model registry managed by llm.py
+   * the registry has Meta's Muse Glimmer 1.5 30B as Q8_0 and UD-Q4_K_XL, to compare them; added 2026-12-23 and not yet run, so no speeds are recorded here
+   * [SETUP-LLM-BE-LLAMACPP.md](SETUP-LLM-BE-LLAMACPP.md)
 * `strata` ( GGUF )
    * built for large mixture-of-experts models: it keeps the experts in system RAM and on the SSD, and the dense layers and hot experts on the GPUs. 
    * developed by Niko1221
@@ -55,9 +61,9 @@ The backend engines run the models:
    * runs on both 3090s at a median of about 159 tok/sec with 98% of agent prompt tokens reused from its cache, in a 63-request session, but on the larger model
    * [SETUP-LLM-BE-STRATA.md](SETUP-LLM-BE-STRATA.md)
 
-All eight are pinned to `bnenod05`, have no Ingress/TLS and are consumed only by `litellm`. 
+All nine are pinned to `bnenod05`, have no Ingress/TLS and are consumed only by `litellm`. 
 
-`ollama`, `sonar`, `mistralrs`, `sglang`, `vllm` and `strata` request both GPUs; `ninfer` requests one, and `tabbyapi` can request 1 or 2 depending on the model. 
+`ollama`, `sonar`, `mistralrs`, `sglang`, `vllm`, `llamacpp` and `strata` request both GPUs; `ninfer` requests one, and `tabbyapi` can request 1 or 2 depending on the model. 
 They all need the `nvidia-device-plugin` component to access the GPU and `local-path-provisioner` to read/write large models on the locally-attached NVMe drive.
 
 ## The models
@@ -76,6 +82,7 @@ Some things affect model speed / quality:
      Of the first four, it's the only one here with batching, which helps when several agents share the model.
    * **sglang** also batches continuously, and reads AWQ and GPTQ quants of the original model. 
    * **vllm** is the engine sonar is built on, run as the official image. It reads AWQ, GPTQ and compressed-tensors quants and GGUF ( experimental ), and takes patches for models its releases don't support yet.
+   * **llamacpp** is llama.cpp's own server: GGUF files, with DFlash drafting and vision, and the engine most GGUF quants are made for.
    * **mistralrs** quantizes the original weights itself as it loads them.
    * **ninfer** is an engine for the RTX 5090 ( with the NVidia Blackwell architecture `sm_120` ), and ninfer-all is a continuation of its RTX 3090 port ( `sm_86` ) that covers Volta to Blackwell.
       * It handles one request stream on one GPU very fast, but only for the specific models it supports. 
@@ -186,6 +193,7 @@ This is the summary. A `-` means I haven't measured it; `( est. )` is arithmetic
 | [`ninfer`](SETUP-LLM-BE-NINFER.md#startup-times) | 4.39 GB | about 19 GiB | about 30 min\* | about 1 min ( `mtp` ), 2 min 15 s with retries ( `dflash2` ) | loads weights; retries reload them |
 | [`sglang`](SETUP-LLM-BE-SGLANG.md#startup-times) | 16.1 GB, 7 min\* to pull | 21.0 GB | within a 15 min\* first start | about 2 min | weights, MTP head, CUDA graphs |
 | [`vllm`](SETUP-LLM-BE-VLLM.md#qwen4-35b-a3b-with-dflash2) | - | about 46 GB ( model ) + 0.75 GB ( drafter ) | - | - | weights, JIT kernels, CUDA graphs; the recipe says about 3.5 min with warm caches |
+| [`llamacpp`](SETUP-LLM-BE-LLAMACPP.md) | - | 29.6 GB ( Q8_0 ) or 15.7 GB ( UD-Q4_K_XL ), plus ~4 GB of drafter and projector | - | - | - |
 | [`mistralrs`](SETUP-LLM-BE-MISTRALRS.md#startup-times) | 4.04 GB, 5 min 40 s\* to pull | 55.6 GB ( BF16 ) | about 55 min\* | 3 min 06 s | **re-quantizes every start** |
 | [`strata`](SETUP-LLM-BE-STRATA.md#startup-times) | 0.86 GB | 75.8 GB ( IQ3_XXS ), 37.6 GB more for Q2_0 ( shares a 28.8 GB shard ) | IQ3_XXS 30 min\* ( 37 min\* with prep ); Q2_0 13 min ( 15 min to serving ) | 1.5-2 min warm; 4 min after a long time scaled to 0 | loads experts into pinned RAM; a DFlash2 drafter needs a 10 min one-time fetch |
 | `tabbyapi` | 6.71 GB | - | - | - | |
@@ -197,7 +205,7 @@ Image size, model size and the rates are what to scale from: a first start is ro
 
 ## Switching between engines
 
-`ollama`, `sonar`, `tabbyapi`, `mistralrs`, `sglang`, `vllm` and `strata` usually request both GPUs, so only one can run at a time. 
+`ollama`, `sonar`, `tabbyapi`, `mistralrs`, `sglang`, `vllm`, `llamacpp` and `strata` usually request both GPUs, so only one can run at a time. 
 `ninfer` needs only one GPU, so it could in principle run beside another one-GPU pod, but for now `engine set` still scales everything else down for it.
 
 Switch with `bin/llm.py`. It needs `pip install click pyyaml hvac requests`, `kubectl`, and `. vault-login.sh` first for the verbs that call APIs: secrets are read from vault with
@@ -218,13 +226,13 @@ kubectl -n dev-tabbyapi scale deploy/tabbyapi --replicas=1
 kubectl -n dev-tabbyapi rollout status deploy/tabbyapi --timeout=15m
 ```
 
-( swap the namespace and name for `dev-sonar` / `sonar`, `dev-mistralrs` / `mistralrs`, `dev-sglang` / `sglang`, `dev-vllm` / `vllm`, `dev-strata` / `strata` or `dev-ollama` / `ollama` ). Check what's running with `kubectl get deploy -A | grep -E 'ollama|sonar|tabbyapi|ninfer|mistralrs|sglang|vllm|strata'`.
+( swap the namespace and name for `dev-sonar` / `sonar`, `dev-mistralrs` / `mistralrs`, `dev-sglang` / `sglang`, `dev-vllm` / `vllm`, `dev-llamacpp` / `llamacpp`, `dev-strata` / `strata` or `dev-ollama` / `ollama` ). Check what's running with `kubectl get deploy -A | grep -E 'ollama|sonar|tabbyapi|ninfer|mistralrs|sglang|vllm|llamacpp|strata'`.
 
 ### Switching models
 
 Every engine but `ollama` has a model registry, in `ansible/vars/<engine>/bnekub03-models.vars.yml`: a `<engine>_models` map, and `<engine>_active_model` naming the one that's deployed.
 Each entry holds the engine settings for that model ( sonar: model, revision, context length, flags; tabbyapi: folder, context length, cache, tensor-parallel, MTP; mistralrs: model, quant, context length, flags;
-sglang: model, revision, context length, flags; vllm: model, image, context length, flags, downloads, patches; strata: family, model, context length ) and a `litellm:` block with its litellm
+sglang: model, revision, context length, flags; vllm: model, image, context length, flags, downloads, patches; llamacpp: model, mmproj, draft model, context length, flags, downloads; strata: family, model, context length ) and a `litellm:` block with its litellm
 name and params. The roles copy the active entry onto their usual variables, so the choice survives pod restarts and re-running the role.
 
 ```
@@ -239,7 +247,7 @@ python3 ../bin/llm.py model unload                   # tabbyapi / ollama only; n
 since it runs `ansible-playbook` ( or use `--no-apply` and run the printed command yourself ).
 
 `model sync` makes litellm match the active models: it creates or updates one litellm model per engine and deletes the ones it created for entries that are no longer active ( sonar serves every model under
-the same name, as do sglang and vllm, so a stale entry would answer with the wrong model ). It marks its models with a `bookcase-ops` entry in `model_info` ( `{"engine": ..., "ansible-model": ...}`, the engine and the registry entry it was built from ) and leaves everything else alone, so models you added in the litellm UI are untouched. 
+the same name, as do sglang, vllm and llamacpp, so a stale entry would answer with the wrong model ). It marks its models with a `bookcase-ops` entry in `model_info` ( `{"engine": ..., "ansible-model": ...}`, the engine and the registry entry it was built from ) and leaves everything else alone, so models you added in the litellm UI are untouched. 
 Ollama's models aren't synced; add them in the UI. After a sync that changes `num_ctx`, run `pi-sync-models` and restart opencode as before.
 pi only learns a model's context window when `pi-sync-models` runs, so `model sync` ( when litellm is already in sync ) and `engine list` read `/root/.pi/agent/models.json` from the pi pod and say which models have a `contextWindow` that differs from litellm's `num_ctx`
 ( `pi's models.json is behind litellm`, with the command to run ). If the pi pod can't be read it prints `pi not checked` and carries on. It doesn't look at opencode, whose models file is generated when its pod starts.
@@ -278,4 +286,5 @@ Each engine has its own page, covering deployment, model installation, the litel
 * [SETUP-LLM-BE-MISTRALRS.md](SETUP-LLM-BE-MISTRALRS.md) - `mistralrs`
 * [SETUP-LLM-BE-SGLANG.md](SETUP-LLM-BE-SGLANG.md) - `sglang`
 * [SETUP-LLM-BE-VLLM.md](SETUP-LLM-BE-VLLM.md) - `vllm`, including applying patches to its image
+* [SETUP-LLM-BE-LLAMACPP.md](SETUP-LLM-BE-LLAMACPP.md) - `llamacpp`, including comparing quants of one model
 * [SETUP-LLM-BE-STRATA.md](SETUP-LLM-BE-STRATA.md) - `strata`

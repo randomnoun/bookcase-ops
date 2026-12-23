@@ -1,0 +1,21 @@
+kube_context_llamacpp: "bnekub03"
+kube_storageclass_llamacpp: "bnenod05-local-path"
+
+# nominal, see the role defaults: bnenod05-local-path doesn't enforce it. Q8_0 is 29.6GB, UD-Q4_K_XL 15.7GB, plus a drafter and a vision projector for each.
+llamacpp_volume_size_gb: 200
+
+# llama.cpp's 'server-cuda' image ( CUDA 12.8.1 ), build b13597 from 2026-12-22, revision cbaade73: 107 commits past the one the tonyd2wild
+# recipe was written on, so it has the Glimmer vision PR ( #35153 ). It does not have PR #35154 ( --cache-type-k-swa ), which is still open.
+# Not yet run on this node. Not 'server-cuda13': that image is CUDA 13.5 and refuses to start on a GeForce card with driver 580, see the role defaults.
+# To move to a newer build: look up the digest of the tag with
+#   curl -sI -H "Authorization: Bearer $(curl -s 'https://ghcr.io/token?scope=repository:ggml-org/llama.cpp:pull' | jq -r .token)" -H 'Accept: application/vnd.oci.image.index.v1+json' https://ghcr.io/v2/ggml-org/llama.cpp/manifests/server-cuda | grep -i docker-content-digest
+llamacpp_image: "ghcr.io/ggml-org/llama.cpp@sha256:6d5152a83933fc808dc5e89f34839ad3fb3da41372d764382dafd2cb2e23565f"
+
+# Reuses the HuggingFace token that is already in vault for vllm ( one token, so no second secret to create ). The models in the registry are
+# public, so "" would do, but an authenticated download avoids HuggingFace's anonymous rate limits.
+llamacpp_hf_token: "{{ lookup('hashi_vault', 'mount_point=secret secret=secret/data/k8s/bnekub03/secret/dev-vllm/vllm:hf_token')}}"
+
+llamacpp_served_model_name: "local-llamacpp"
+
+# One model per deployment. Which model, its flags and its litellm settings are in bnekub03-models.vars.yml
+# ( listed after this file in k8s_llm_bnekub03.yml ); `python bin/llm.py model load NAME` switches it.
