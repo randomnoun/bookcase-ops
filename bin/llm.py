@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tools for running and comparing the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, strata ) in this repo.
+"""Tools for running and comparing the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, llamacpp, strata ) in this repo.
 
     python bin/llm.py --help
     python bin/llm.py speed langfuse --help
@@ -106,7 +106,7 @@ CLUSTER = "bnekub03"
 @click.option("--cluster", default=CLUSTER, show_default=True, envvar="LLM_CLUSTER",
               help="Which cluster's vars files ( ansible/vars/*/<cluster>-models.vars.yml ) and vault paths to use.")
 def cli(cluster):
-    """Run and compare the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, strata ) in this repo."""
+    """Run and compare the LLM backends ( ollama, sonar, tabbyapi, ninfer, mistralrs, sglang, vllm, llamacpp, strata ) in this repo."""
     global CLUSTER
     CLUSTER = cluster
 
@@ -850,6 +850,131 @@ def vllm_metrics(sample, file):
             click.echo(f"in the window: {d_acc / d_drafted:.1%} of draft tokens accepted, {1 + d_acc / d_drafts:.2f} tokens per forward pass")
 
 
+@metric_group.command("llamacpp")
+@click.option("--sample", type=float, default=0, metavar="SECONDS",
+              help="Read /metrics again after SECONDS and report the rate over that window ( start a long request first ).")
+@FILE_OPT
+def llamacpp_metrics(sample, file):
+    """Token counts, throughput, draft acceptance and load from llama-server's /metrics ( it is started with --metrics ).
+
+    The counters are cumulative since the pod started. llama-server also keeps two gauges that are its own average speeds
+    ( generation and prompt processing, tokens/s ); the "since start" figures here are the counters divided by the time they
+    count, which is the same kind of average over the pod's life. For one run's speed use --sample while one long generation
+    is running: it reports generated tokens per second over the window, and draft acceptance within it. Reads /metrics through
+    a kubectl port-forward.
+    """
+    if sample and file:
+        raise click.ClickException("--sample reads the live server twice, so it can't be used with --file")
+    v, by_pos = parse_prefixed(cluster_or_file(file, lambda: engine_api("llamacpp", "GET", "/metrics")), "llamacpp:")
+    prompt, gen = v.get("prompt_tokens_total", 0), v.get("tokens_predicted_total", 0)
+    if not (prompt or gen):
+        raise click.ClickException("no llamacpp token counters found ( has it served a request yet? )")
+    click.echo(f"tokens: {prompt:,.0f} prompt   {gen:,.0f} generated")
+    if v.get("tokens_predicted_seconds_total"):
+        click.echo(f"generation speed since start: {gen / v['tokens_predicted_seconds_total']:.1f} tok/s"
+                   + (f"   ( llama-server's own gauge: {v['predicted_tokens_seconds']:.1f} )" if "predicted_tokens_seconds" in v else ""))
+    if v.get("prompt_seconds_total"):
+        click.echo(f"prompt processing since start: {prompt / v['prompt_seconds_total']:.0f} tok/s"
+                   + (f"   ( gauge: {v['prompt_tokens_seconds']:.0f} )" if "prompt_tokens_seconds" in v else ""))
+    if "requests_processing" in v:
+        click.echo(f"requests processing: {v['requests_processing']:.0f}   deferred: {v.get('requests_deferred', 0):.0f}")
+    drafts = v.get("spec_decode_num_drafts_total", 0)
+    drafted, accepted = v.get("spec_decode_num_draft_tokens_total", 0), v.get("spec_decode_num_accepted_tokens_total", 0)
+    if drafts and drafted:
+        click.echo(f"speculation: {drafts:,.0f} drafts   {drafted:,.0f} draft tokens   {accepted:,.0f} accepted ( {accepted / drafted:.1%} )")
+        click.echo(f"tokens per forward pass: {1 + accepted / drafts:.2f}   ( 1 + accepted / drafts )")
+        pos = by_pos.get("spec_decode_num_accepted_tokens_per_pos_total")
+        if pos:
+            click.echo("accepted by draft position: " + "   ".join(f"{p + 1}: {pos[p] / drafts:.1%}" for p in sorted(pos)))
+    else:
+        click.echo("no speculative-decoding counters found ( is --model-draft / --spec-type set? )")
+    if sample:
+        click.echo(f"\nsampling for {sample:g}s ( run a long generation now )...")
+        time.sleep(sample)
+        w, _ = parse_prefixed(engine_api("llamacpp", "GET", "/metrics"), "llamacpp:")
+        delta = lambda name: w.get(name, 0) - v.get(name, 0)
+        click.echo(f"over {sample:g}s: {delta('tokens_predicted_total') / sample:.1f} generated tok/s   "
+                   f"{delta('prompt_tokens_total') / sample:.1f} prompt tok/s   ( averaged over the whole window, idle time included )")
+        d_drafts, d_drafted, d_acc = delta("spec_decode_num_drafts_total"), delta("spec_decode_num_draft_tokens_total"), delta("spec_decode_num_accepted_tokens_total")
+        if d_drafts and d_drafted:
+            click.echo(f"in the window: {d_acc / d_drafted:.1%} of draft tokens accepted, {1 + d_acc / d_drafts:.2f} tokens per forward pass")
+
+
+LLAMACPP_LINE_RE = re.compile(r"^(\d+)\.(\d\d)\.\d{3}\.\d{3} I slot\s+(print_timing|release): id\s+\d+ \| task (\d+) \| (.*)$")
+LLAMACPP_TIME_RE = re.compile(r"^(prompt eval|eval) time =\s*([\d.]+) ms /\s*(\d+) tokens(?: \(\s*[\d.]+ ms per token,\s*([\d.]+) tokens per second\))?")
+LLAMACPP_DRAFT_RE = re.compile(r"^draft acceptance =\s*([\d.]+) \(\s*(\d+) accepted /\s*(\d+) generated\), mean len =\s*([\d.]+)")
+LLAMACPP_RELEASE_RE = re.compile(r"^stop processing: n_tokens = (\d+)")
+
+
+def parse_llamacpp(text):
+    """One record per request, from llama-server's per-task 'print_timing' lines ( prompt eval time, eval time, draft acceptance ), completed by the
+    'release ... stop processing: n_tokens = N' line that ends each request. The log has no wall-clock times: the stamp is minutes.seconds since the
+    server started, so it is shown as pod uptime.
+
+    The server logs the prompt tokens it had to *process*, not the prompt size, so the prompt is worked out as N ( the context when the request
+    ended ) less the tokens generated, and cached as the prompt less what was processed. That is exact when nothing was truncated ( the release line says
+    truncated = 0 ). Draft acceptance is the server's own: accepted over generated draft tokens, and 'mean len', which is 1 + accepted drafts per
+    verification step, so tokens per forward pass. Requests still running, or cut off before they finished, have no release line and are left out."""
+    pending, recs = {}, []
+    for line in text.splitlines():
+        m = LLAMACPP_LINE_RE.match(line.strip())
+        if not m:
+            continue
+        minutes, seconds, kind, task, rest = int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), m.group(5).strip()
+        rec = pending.setdefault(task, {})
+        if kind == "print_timing":
+            t = LLAMACPP_TIME_RE.match(rest)
+            if t:
+                name, ms, tokens, tps = t.group(1), float(t.group(2)), int(t.group(3)), t.group(4)
+                rate = float(tps) if tps else (tokens / (ms / 1000) if ms else None)
+                rec["read" if name == "prompt eval" else "gen"] = (tokens, rate)
+                continue
+            d = LLAMACPP_DRAFT_RE.match(rest)
+            if d:
+                rec["accept_rate"], rec["accept_len"] = float(d.group(1)), float(d.group(4))
+            continue
+        r = LLAMACPP_RELEASE_RE.match(rest)
+        done = pending.pop(task, {})
+        if not r or "gen" not in done:
+            continue
+        out, tps = done["gen"]
+        read_tokens, read_tps = done.get("read", (0, None))
+        prompt = max(int(r.group(1)) - out, 0)
+        cached = max(prompt - read_tokens, 0)
+        recs.append({"task": int(task), "t": f"{minutes}:{seconds:02d}", "prompt": prompt, "out": out, "cached_pct": 100 * cached / prompt if prompt else None,
+                     "read_tps": read_tps if read_tokens >= 256 else None, "tps": tps if out >= 2 else None,
+                     "accept_rate": done.get("accept_rate"), "accept_len": done.get("accept_len")})
+    return recs
+
+
+@speed_group.command("llamacpp")
+@click.option("--since", default="1h", show_default=True, help="How far back to read the pod log ( kubectl --since ).")
+@click.option("--namespace", "-n", default="dev-llamacpp", show_default=True)
+@click.option("--deployment", default="llamacpp", show_default=True)
+@click.option("--min-out", default=1000, show_default=True, help="Minimum output tokens for the per-band summary.")
+@click.option("--last", default=30, show_default=True, help="Show only the last N requests in the table ( 0 = summary only ).")
+@FILE_OPT
+def llamacpp_speeds(since, namespace, deployment, min_out, last, file):
+    """Per-request speeds, cache reuse and draft acceptance from llama-server's own timing lines.
+
+    Each row is one request: uptime is the pod's age when it finished ( the server's log has no clock times ), prompt and cached are worked out
+    from the context size at the end of the request, read tok/s is the speed of the part of the prompt that wasn't cached ( blank under 256 tokens,
+    where it is noise ), decode tok/s is llama-server's own figure for the generated tokens, and accept is the share of drafted tokens accepted
+    with tok/pass the tokens per forward pass ( 1 + accepted drafts per step ). Requests still running are left out.
+    """
+    recs = parse_llamacpp(cluster_or_file(file, lambda: kubectl("-n", namespace, "logs", f"deploy/{deployment}", "-c", "llamacpp", f"--since={since}")))
+    if not recs:
+        raise click.ClickException("no finished requests found ( 'slot print_timing' followed by 'slot release' lines ); is the log older than --since?")
+    dash = lambda v, fmt: "-" if v is None else format(v, fmt)
+    if last:
+        click.echo(f"{len(recs)} requests, showing the last {min(last, len(recs))}:")
+        show_table(["uptime", "prompt", "cached", "read tok/s", "out", "accept", "tok/pass", "decode tok/s"],
+                   [[r["t"], f"{r['prompt']:,}", dash(r["cached_pct"], ".0f") + ("" if r["cached_pct"] is None else "%"), dash(r["read_tps"], ",.0f"),
+                     f"{r['out']:,}", "-" if r["accept_rate"] is None else f"{r['accept_rate']:.0%}", dash(r["accept_len"], ".2f"), dash(r["tps"], ".1f")]
+                    for r in recs[-last:]])
+    show_bands(recs, min_out, "decode tok/sec")
+
+
 STRATA_DONE_RE = re.compile(
     r"strata serve: prompt ([\d,]+) tokens = ([\d,]+) reused \+ ([\d,]+) read in ([\d,]+) ms \(([\d.,]+) tok/s\), "
     r"([\d,]+) generated in ([\d,]+) ms \(([\d.,]+) tok/s\), drafts accepted ([\d,]+) of ([\d,]+)")
@@ -959,11 +1084,12 @@ ENGINES = {"ollama": {"ns": "dev-ollama", "port": 11434},
            "mistralrs": {"ns": "dev-mistralrs", "port": 1234},
            "sglang": {"ns": "dev-sglang", "port": 30000},
            "vllm": {"ns": "dev-vllm", "port": 8000},
+           "llamacpp": {"ns": "dev-llamacpp", "port": 8080},
            "strata": {"ns": "dev-strata", "port": 8080}}
 # the engines with a model registry ( ansible/vars/<engine>/<cluster>-models.vars.yml ); ollama manages its own
-CATALOGUED = ("sonar", "tabbyapi", "ninfer", "mistralrs", "sglang", "vllm", "strata")
+CATALOGUED = ("sonar", "tabbyapi", "ninfer", "mistralrs", "sglang", "vllm", "llamacpp", "strata")
 # the engines that serve one model per process, with no key, and list it at /v1/models
-SINGLE_MODEL = ("sonar", "mistralrs", "sglang", "vllm")
+SINGLE_MODEL = ("sonar", "mistralrs", "sglang", "vllm", "llamacpp")
 # the model_info key on the litellm models this script creates ( holding {"engine", "ansible-model"} ), so
 # `model sync` never touches ones made in the UI
 TAG = "bookcase-ops"
@@ -1079,7 +1205,7 @@ def strata_headers():
 
 
 def engine_api_key(engine):
-    """The key litellm sends to the engine ( sonar, mistralrs, sglang and vllm have none, but litellm wants a non-empty string )."""
+    """The key litellm sends to the engine ( sonar, mistralrs, sglang, vllm and llamacpp have none, but litellm wants a non-empty string )."""
     if engine == "tabbyapi":
         return tabbyapi_key("api_key")
     if engine == "ninfer":
@@ -1267,7 +1393,7 @@ def desired_models():
         if not lit:
             continue
         upstream = entry["folder"] if engine == "tabbyapi" else lit.get(
-            "upstream", {"sonar": "local-sonar", "sglang": "local-sglang", "vllm": "local-vllm",
+            "upstream", {"sonar": "local-sonar", "sglang": "local-sglang", "vllm": "local-vllm", "llamacpp": "local-llamacpp",
                          "mistralrs": entry.get("model")}.get(engine, engine))
         out[engine] = {
             "model_name": lit["public_name"],
@@ -1528,7 +1654,7 @@ def engine_list(times):
 def engine_set(engine, timeout, dry_run):
     """Give the GPUs to ENGINE: scale the others to 0, wait for their pods to go, scale ENGINE to 1, wait for the rollout.
 
-    ollama, sonar, tabbyapi, mistralrs, sglang, vllm and strata each request both GPUs, and a GPU stays held until the old pod has
+    ollama, sonar, tabbyapi, mistralrs, sglang, vllm, llamacpp and strata each request both GPUs, and a GPU stays held until the old pod has
     finished terminating, so the others have to be gone before the new pod can schedule. ninfer asks for one GPU, but
     the others are scaled down for it too: it's only run on its own, and a second engine would cut into its memory.
     """
@@ -1591,6 +1717,8 @@ def model_list(engine):
             detail = f"{e['model']}  quant {e.get('quant', '-')}  ctx {e.get('max_model_len', '-')}"
         elif engine == "sglang":
             detail = f"{e['model']}@{e.get('revision', '-')}  ctx {e.get('context_length', '-')}"
+        elif engine == "llamacpp":
+            detail = f"{e['model']}  ctx {e.get('context_length', '-')}  " + (f"draft {e['draft_model']}" if e.get("draft_model") else "no draft")
         elif engine == "vllm":
             patches = e.get("patches") or []
             detail = f"{e['model']}  ctx {e.get('context_length', '-')}" + (f"  patches {','.join(patches)}" if patches else "")
@@ -1657,7 +1785,7 @@ def model_load(name, engine, no_apply, no_sync, dry_run):
 def model_unload(engine):
     """Unload the current model from VRAM. Not persistent: tabbyapi loads its active model again when its pod restarts."""
     engine = current_engine(engine)
-    if engine in ("sonar", "ninfer", "mistralrs", "sglang", "vllm", "strata"):
+    if engine in ("sonar", "ninfer", "mistralrs", "sglang", "vllm", "llamacpp", "strata"):
         raise click.ClickException(f"{engine} serves one model per process and can't unload it: use `engine set` to scale it down")
     if engine == "tabbyapi":
         engine_api("tabbyapi", "POST", "/v1/model/unload", tabbyapi_headers(admin=True), {})
