@@ -10,7 +10,8 @@ Part of the [LLM backends](SETUP-LLM-BACKEND.md).
 * **Official image, pinned by digest.** `ghcr.io/ggml-org/llama.cpp:server-cuda` ( CUDA 12.8 ), build b13597 from 2026-12-22. Nothing to build.
 * **Why not `server-cuda13`:** that image is built on CUDA 13.5, and its `NVIDIA_REQUIRE_CUDA` only lets drivers older than 595 start it for datacentre brands ( `tesla`, `quadro` and so on ).
   The 3090s are GeForce cards on driver 580, so the container would be refused. `server-cuda` asks for `cuda>=12.8`, which driver 580 meets.
-* **Status: written 2026-12-23, not yet run on the cluster.** What it does and how fast it is hasn't been seen here; the notes below are from llama.cpp's own docs and the Muse Glimmer recipes.
+* **Status: running since 2026-12-23.** Q8_0 and UD-Q4_K_XL have both been measured ( [SETUP-LLM-MTP.md](SETUP-LLM-MTP.md) sections 20 and 21 ): Q4 is about 1.8 times faster than Q8_0 in a pi session ( median 127.5 against 71.4 tok/sec ).
+  glimmer-turbo was built and measured the same day: 1.6 to 3.0 times the stock Q4 numbers, on one GPU instead of two ( [section 22](SETUP-LLM-MTP.md) ).
 
 ## Install it
 
@@ -91,22 +92,59 @@ This is based on [tonyd2wild's 2×3090 recipe](https://github.com/tonyd2wild/Mus
   The `pi_max_tokens_rules` have a 32768 rule for this engine. To lower the server-wide default, add `--chat-template-kwargs '{"reasoning_effort":"high"}'` to the entry's `extra_args`.
 * `tool_choice: "none"` returned HTTP 500 at the recipe's pinned commit when the model wanted a tool. `reasoning_effort` is case-sensitive.
 
-## If the second one looks good: glimmer-turbo
+## glimmer-turbo
 
-[glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) is a patch set on a pinned llama.cpp, for **one** 24GB 3090, claiming 1.7-2.1× stock llama.cpp. From its README and scripts ( read 2026-12-23 ):
+[glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) is a patch set on a pinned llama.cpp, for **one** 24GB RTX 3090 ( its README: "tested on the RTX 3090 only" ), which claims 1.7-2.1 times stock llama.cpp. As its README describes it, it repacks Meta's INT4 weights ( every block of 256 shares one scale and offset, which the file
+stores eight times ) so they run on the GPU's INT4 tensor cores ( a 16-token pass from 31 to 19 ms ), drafts a *tree* of continuations instead of a chain, and fuses the attention kernels for a `q8_0` KV cache. Its limits, from the same README:
 
-* Its fast paths are written for **Meta's INT4 Q4_K target with its DFlash2 drafter and a q8_0 KV cache**; "other models and settings run on normal llama.cpp code". A Q8_0 target gets none of it.
-* It needs `-np 1`: with two or more slots it falls back to plain drafts.
-* Nothing in its README, `run.sh` or `install.sh` mentions splitting across two cards. Its measured VRAM is 17-19.5 GB at 262144 context.
-* It installs on a Linux host with `./install.sh`; there is no image. Using it here means building one ( llama.cpp at its pinned commit, its patches, CUDA, sm_86 ) and pushing it to nexus3, as for [sonar](SETUP-LLM-BE-SONAR.md#build-the-image).
-* Whether unsloth's `UD-Q4_K_XL` takes its fast path is open: it is within 320 bytes of Meta's INT4 file, so it may hold the same tensors, but that hasn't been compared tensor by tensor. Meta's file is
-  [`meta-models/Muse-Glimmer-1.5-30B-GGUF`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF), `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`.
+* the fast paths are written for **Meta's INT4 Q4_K target with its DFlash2 drafter and a `q8_0` cache**; "other models and settings run on normal llama.cpp code";
+* it needs **one slot** ( `-np 1` ): with two or more it falls back to plain drafts;
+* vision is possible, but the projector runs on the CPU ( about 20 s an image ), so the entry leaves it off;
+* it installs on a host with `./install.sh`; there is no image, which is what `docker/glimmer-turbo/Dockerfile` is for.
 
-So the plain llama.cpp numbers for `UD-Q4_K_XL` on `gpu_count: 1` are the baseline to beat.
+The registry entry is `muse-glimmer-1.5-30b-int4-glimmer-turbo`: **one GPU** ( `gpu_count: 1`, so the other 3090 sits idle ), Meta's `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` ( 15.7 GB ) and its `dflash-...-INT4-Q4_K.gguf` drafter ( 1.88 GB ), no projector, one slot, the `q8_0` KV cache,
+262144 context, and the three environment variables its `run.sh` sets ( `SPEC_TREE_N`, `SPEC_TREE_GROW`, `LLAMA_ARG_BATCH` ). It isn't the active model, so nothing changes until you `model load` it.
+
+### Checked before building
+
+* **The patches apply.** `glimmer-turbo.patch`, `glimmer-w8-attn.patch` and `glimmer-mask-free-attn.patch`, in that order, apply cleanly to llama.cpp `e922afc6` ( 2026-12-18; the commit in its `versions.env` ), changing 90 files.
+* **The flags and logs match the tooling.** That tree has every flag the role passes ( `--fit`, `--spec-type`, `--spec-draft-n-max`, `--model-draft`, `-ngld`, `--metrics`, `--jinja` ), the `draft acceptance = ... mean len = ...` log line, the `stop processing` and `eval time` lines and the `llamacpp:` metrics, so `llm.py speed llamacpp` and `metric llamacpp` should read it unchanged.
+* **The model files.** At the HuggingFace revision its installer pins ( `916bf4e6…` ), the content hashes HF lists for the two files equal the `TARGET_SHA` and `DRAFT_SHA` in its `versions.env`, and range requests work, so a half-finished download resumes. Unsloth's `UD-Q4_K_XL` is *not* the same file ( its hash differs ), and I haven't compared the tensors, so the entry uses Meta's.
+* **The Dockerfile's source steps.** They ran under `/bin/sh` ( fetch glimmer-turbo at its pinned commit, fetch the llama.cpp commit from its `versions.env`, apply the three patches ). The compile came afterwards, on your machine: about 7 minutes of CUDA with `JOBS=8`. It failed at the final link, because `libcuda.so.1` isn't in a build container, and `-Wl,--allow-shlib-undefined` ( as in llama.cpp's own Dockerfile ) fixed it.
+
+### Build the image ( WSL )
+
+The image is `nvidia/cuda:12.8.1-devel` to compile and `-runtime` to run, the compile is for sm_86 only, and the CPU code is baseline x86-64 ( no AVX2: Proxmox's default VM CPU type has none, and everything that matters is on the GPU ). The pin is one commit of the glimmer-turbo repo; its `versions.env` decides the llama.cpp commit,
+because the patches only apply to that one. It is 5-20 minutes of CUDA compiling; use `JOBS=2` below if the WSL machine has under 16GB ( see the `.wslconfig` note in [SETUP-LLM-BE-SONAR.md](SETUP-LLM-BE-SONAR.md#build-the-image) ).
+
+```
+cd /mnt/c/Users/knoxg/workspace-2026-06-randomnoun/git/bookcase-ops
+docker build --build-arg JOBS=8 -t docker-releases.nexus3.dev.randomnoun/glimmer-turbo:e922afc-37769c2 docker/glimmer-turbo
+docker login docker-releases.nexus3.dev.randomnoun
+docker push docker-releases.nexus3.dev.randomnoun/glimmer-turbo:e922afc-37769c2
+```
+
+As for sonar, nexus3's `docker-releases` takes the push and `docker-combined` is what the node pulls from, so the entry's image is `docker-combined.nexus3.dev.randomnoun/glimmer-turbo:e922afc-37769c2`. If the push fails on the big layer with a timeout, use `docker save` and `skopeo copy` as in the sonar doc. To check the node can pull it, from `bnenod05`:
+`sudo ctr -n k8s.io images pull docker-combined.nexus3.dev.randomnoun/glimmer-turbo:e922afc-37769c2`. `docker run --rm --entrypoint cat <image> /app/llama-commit.txt` prints the llama.cpp commit that was built.
+
+### Run it and measure
+
+```
+python3 bin/llm.py model load muse-glimmer-1.5-30b-int4-glimmer-turbo     # re-applies the role; the first start downloads 17.6 GB from Meta
+sudo sha256sum /mnt/models/pvc-*_dev-llamacpp_llamacpp-pvc/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf     # on bnenod05; should be ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91
+python3 bin/llm_util.py longprompt
+python3 bin/llm_util.py bench --runs 3 --reasoning-effort low --max-tokens 4000 --save /tmp/bench-glimmer-turbo
+```
+
+The role's init container doesn't check hashes, so the `sha256sum` is the check ( the drafter's should be `f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2` ). Then the pi session and `speed llamacpp` / `metric llamacpp` as for the other entries. If the pod stays in `ImagePullBackOff`, the image isn't in nexus3 yet or the node can't pull it; `model load muse-glimmer-1.5-30b-ud-q4_k_xl` puts the stock engine back.
+
+### What to compare it with
+
+The stock UD-Q4_K_XL numbers in [SETUP-LLM-MTP.md](SETUP-LLM-MTP.md) section 21: pi session median 127.5 tok/sec, code bench 274.4. Those are on **two** GPUs; the stock engine on one GPU wasn't measured. A layer split runs one card at a time, so I'd expect one GPU to be about the same speed as two, but that is reasoning, not a measurement.
+To separate the tree drafting from the INT4 kernels, remove the three `env:` lines from the entry and re-apply: without `SPEC_TREE_N` it drafts plain chains, which is its `TREE=0`. The first measurements are in [SETUP-LLM-MTP.md](SETUP-LLM-MTP.md) section 22.
 
 ### Things I haven't been able to check
 
-* That `server-cuda` starts on the node, and that its default CUDA architectures include sm_86 as the CMake file says ( the 3090s ).
-* That `draft-dflash` accepts the Q4_K_M drafter against these targets.
-* That `-ctk q8_0 -ctv q8_0` works with the sliding-window layers on this build.
-* Speeds, start times and VRAM use: none have been measured here.
+* The sha256 of the downloaded files on glimmer-turbo wasn't recorded. Whether the tree drafting or the INT4 kernels account for more of the gain is untested.
+* Whether Unsloth's `UD-Q4_K_XL` holds the same tensors as Meta's INT4 file ( their sizes are 320 bytes apart ). The first code reply was byte-identical between them ( [section 22](SETUP-LLM-MTP.md) ), so probably, but no tensor-level comparison was done, and it is untested whether glimmer-turbo's fast path accepts unsloth's file ( it checks every block while loading ). If it does, one 15.7 GB file would serve both engines.
+* VRAM use and start times: neither has been recorded here for any entry.

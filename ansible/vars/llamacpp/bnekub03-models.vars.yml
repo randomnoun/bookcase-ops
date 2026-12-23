@@ -7,7 +7,7 @@
 # Switch with `python bin/llm.py model load NAME`, which rewrites llamacpp_active_model below, re-runs the role and
 # updates the litellm entry. Or edit it by hand and re-run the role.
 
-llamacpp_active_model: "muse-glimmer-1.5-30b-ud-q4_k_xl"
+llamacpp_active_model: "muse-glimmer-1.5-30b-int4-glimmer-turbo"
 
 llamacpp_models:
 
@@ -118,7 +118,7 @@ llamacpp_models:
   # to run on the GPU's INT4 tensor cores, and drafts a tree of continuations instead of a chain; its README claims 1.7-2.1 times stock llama.cpp. It needs:
   #   - an image built from docker/glimmer-turbo/Dockerfile and pushed to nexus3 first ( setup/SETUP-LLM-BE-LLAMACPP.md, "glimmer-turbo" ). Until it is there, loading this entry
   #     leaves the pod in ImagePullBackOff, and `llm.py model load muse-glimmer-1.5-30b-ud-q4_k_xl` puts the stock engine back.
-  #   - Meta's own INT4-Q4_K file and drafter ( not unsloth's: its fast path checks that every block of 256 weights shares one scale, and I haven't checked unsloth's file ),
+  #   - Meta's own INT4-Q4_K file and drafter ( not unsloth's: its fast path checks that every block of 256 weights shares one scale, and I hadn't checked unsloth's file; the first bench reply was byte-identical on both, so it may pass, but that is untested under glimmer-turbo ),
   #     at the HuggingFace revision its installer pins, so the files have the sha256 it expects ( below ). The role doesn't check hashes: see the doc for how.
   #   - one slot ( -np 1: with two or more it falls back to plain drafting ) and the q8_0 KV cache its kernels are written for.
   # It runs on one GPU: gpu_count 1 requests one card, and the other sits idle. Vision is left off: its README loads the projector on the CPU ( ~20 s an image ) and the
@@ -134,7 +134,7 @@ llamacpp_models:
     context_length: "262144"
     parallel: 1
     gpu_count: 1
-    # what its run.sh exports: draft trees of 16-32 tokens ( SPEC_TREE_N=0 would give plain chains back ), and the batch size it was tuned with
+    # what its run.sh exports: draft trees of 16-32 tokens ( without SPEC_TREE_N and SPEC_TREE_GROW it drafts plain chains, which is its TREE=0 ), and the batch size it was tuned with
     env:
       SPEC_TREE_N: "32"
       SPEC_TREE_GROW: "0.01,0.5,0.8,0.1"
